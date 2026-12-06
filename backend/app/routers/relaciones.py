@@ -182,105 +182,105 @@ def relacionar_evidencias(
         db.add(relacion)
         db.flush()
         datos = {
-        "id_relacion": relacion.id_relacion,
-        "tipo_relacion": tipo_relacion,
-        "id_evidencia_origen": origen.id_evidencia,
-        "id_evidencia_destino": destino.id_evidencia,
-    }
-    for evidencia in (origen, destino):
-        registrar_movimiento(
-            db,
-            evidencia,
-            "RELACION",
-            usuario,
-            nuevos=datos,
-            accion_bitacora="RELACIONAR_EVIDENCIA",
-        )
-db.refresh(relacion)
-return ok(relacion_a_dict(relacion, origen.id_evidencia), "Relación registrada")
+            "id_relacion": relacion.id_relacion,
+            "tipo_relacion": tipo_relacion,
+            "id_evidencia_origen": origen.id_evidencia,
+            "id_evidencia_destino": destino.id_evidencia,
+        }
+        for evidencia in (origen, destino):
+            registrar_movimiento(
+                db,
+                evidencia,
+                "RELACION",
+                usuario,
+                nuevos=datos,
+                accion_bitacora="RELACIONAR_EVIDENCIA",
+            )
+    db.refresh(relacion)
+    return ok(relacion_a_dict(relacion, id_evidencia), "Relación registrada")
 
 
 @router.patch("/relaciones/{id_relacion}/baja")
 def quitar_relacion(
-id_relacion: int,
-payload: Motivo,
-db: Session = Depends(get_db),
-usuario: UsuarioActual = Depends(obtener_usuario_actual),
+    id_relacion: int,
+    payload: Motivo,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-_rol_directo(usuario)
-relacion = db.get(RelacionEvidencia, id_relacion)
-if not relacion:
-    raise HTTPException(404, "Relación no encontrada")
-verificar_escritura(db, usuario, relacion.origen.id_caso)
-filas = _bloquear_evidencias(
-    db, relacion.id_evidencia_origen, relacion.id_evidencia_destino
-)
-relacion = (
-    db.query(RelacionEvidencia)
-    .filter(RelacionEvidencia.id_relacion == id_relacion)
-    .populate_existing()
-    .with_for_update(of=RelacionEvidencia)
-    .first()
-)
-if not relacion or not relacion.activo:
-    raise HTTPException(404, "Relación no encontrada")
-origen = filas[relacion.id_evidencia_origen]
-destino = filas[relacion.id_evidencia_destino]
-verificar_escritura(db, usuario, origen.id_caso)
-if origen.id_caso != destino.id_caso:
-    raise HTTPException(422, "Solo se relacionan evidencias del mismo caso")
-motivo = _motivo_valido(payload.motivo)
-# La baja de una relación existente permite limpiar aristas históricas,
-# incluso si un extremo fue dado de baja; nunca elimina evidencia.
-datos = {
-    "id_relacion": id_relacion,
-    "tipo_relacion": relacion.tipo_relacion,
-    "id_evidencia_origen": origen.id_evidencia,
-    "id_evidencia_destino": destino.id_evidencia,
-}
-with _mutacion(db):
-    relacion.activo = False
-    for evidencia in (origen, destino):
-        registrar_movimiento(
-            db,
-            evidencia,
-            "BAJA_RELACION",
-            usuario,
-            anteriores={**datos, "activo": True},
-            nuevos={**datos, "activo": False},
-            motivo=motivo,
-            accion_bitacora="QUITAR_RELACION",
-        )
-return ok({"id_relacion": id_relacion, "activo": False}, "Relación dada de baja")
+    _rol_directo(usuario)
+    relacion = db.get(RelacionEvidencia, id_relacion)
+    if not relacion:
+        raise HTTPException(404, "Relación no encontrada")
+    verificar_escritura(db, usuario, relacion.origen.id_caso)
+    filas = _bloquear_evidencias(
+        db, relacion.id_evidencia_origen, relacion.id_evidencia_destino
+    )
+    relacion = (
+        db.query(RelacionEvidencia)
+        .filter(RelacionEvidencia.id_relacion == id_relacion)
+        .populate_existing()
+        .with_for_update(of=RelacionEvidencia)
+        .first()
+    )
+    if not relacion or not relacion.activo:
+        raise HTTPException(404, "Relación no encontrada")
+    origen = filas[relacion.id_evidencia_origen]
+    destino = filas[relacion.id_evidencia_destino]
+    verificar_escritura(db, usuario, origen.id_caso)
+    if origen.id_caso != destino.id_caso:
+        raise HTTPException(422, "Solo se relacionan evidencias del mismo caso")
+    motivo = _motivo_valido(payload.motivo)
+    # La baja de una relación existente permite limpiar aristas históricas,
+    # incluso si un extremo fue dado de baja; nunca elimina evidencia.
+    datos = {
+        "id_relacion": id_relacion,
+        "tipo_relacion": relacion.tipo_relacion,
+        "id_evidencia_origen": origen.id_evidencia,
+        "id_evidencia_destino": destino.id_evidencia,
+    }
+    with _mutacion(db):
+        relacion.activo = False
+        for evidencia in (origen, destino):
+            registrar_movimiento(
+                db,
+                evidencia,
+                "BAJA_RELACION",
+                usuario,
+                anteriores={**datos, "activo": True},
+                nuevos={**datos, "activo": False},
+                motivo=motivo,
+                accion_bitacora="QUITAR_RELACION",
+            )
+    return ok({"id_relacion": id_relacion, "activo": False}, "Relación dada de baja")
 
 
 @router.get("/casos/{id_caso}/grafo")
 def grafo_del_caso(
-id_caso: int,
-db: Session = Depends(get_db),
-usuario: UsuarioActual = Depends(obtener_usuario_actual),
+    id_caso: int,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-"""Nodos y aristas para visualizar las relaciones (vis.js / Cytoscape)."""
-_rol_directo(usuario)
-verificar_lectura(db, usuario, id_caso)
-evidencias = (
-    db.query(Evidencia)
-    .filter(Evidencia.id_caso == id_caso, Evidencia.activo.is_(True))
-    .order_by(Evidencia.id_evidencia)
-    .all()
-)
-ids = {e.id_evidencia for e in evidencias}
-relaciones = (
-    db.query(RelacionEvidencia)
-    .filter(
-        RelacionEvidencia.activo.is_(True),
-        RelacionEvidencia.id_evidencia_origen.in_(ids),
-        RelacionEvidencia.id_evidencia_destino.in_(ids),
+    """Nodos y aristas de evidencias activas del caso."""
+    _rol_directo(usuario)
+    verificar_lectura(db, usuario, id_caso)
+    evidencias = (
+        db.query(Evidencia)
+        .filter(Evidencia.id_caso == id_caso, Evidencia.activo.is_(True))
+        .order_by(Evidencia.id_evidencia)
+        .all()
     )
-    .order_by(RelacionEvidencia.id_relacion)
-    .all()
-)
-datos = {
+    ids = {e.id_evidencia for e in evidencias}
+    relaciones = (
+        db.query(RelacionEvidencia)
+        .filter(
+            RelacionEvidencia.activo.is_(True),
+            RelacionEvidencia.id_evidencia_origen.in_(ids),
+            RelacionEvidencia.id_evidencia_destino.in_(ids),
+        )
+        .order_by(RelacionEvidencia.id_relacion)
+        .all()
+    )
+    datos = {
         "nodos": [
             {
                 "id": e.id_evidencia,
@@ -297,7 +297,6 @@ datos = {
                 "tipo_relacion": r.tipo_relacion,
             }
             for r in relaciones
-            if r.id_evidencia_destino in ids
         ],
     }
     with _mutacion(db):
