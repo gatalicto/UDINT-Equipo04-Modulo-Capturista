@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# UDINT: secretos, dependencias y datos operativos
+.env.*
+!.env.example
+!.env.template
+node_modules/
+.vite/
+/data/
+/uploads/
+*.pem
+*.key
+*.p12
+*.pfx
+.DS_Store
+Thumbs.db
