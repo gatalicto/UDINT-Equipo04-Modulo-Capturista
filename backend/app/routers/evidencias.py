@@ -1,371 +1,772 @@
+"""API de evidencia del Equipo 4 (Luis Arturo): captura, consulta, archivos
+y cadena de custodia. Sigue docs/04_integracion/openapi_eq04.json v1.1.0
+e integra el adaptador de plantillas históricas y vigentes del Equipo 5.
 """
-Router de Evidencias y Catálogo de Plantillas (Integración Equipo 5)
-Módulo Capturista - UDINT Equipo 04
-Prefijo: /api/v1/capturista
-"""
 
-from __future__ import annotations
+import hashlib
+import os
+import uuid
+from datetime import datetime, time, timezone
+from pathlib import Path
+from typing import Optional
 
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
-
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Header,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
-from app.auth_jwt import obtener_usuario_actual
+from app.auth_jwt import requerir_api_key
 from app.database import get_db
-from app.models import (
+from app.models_evidencias import (
     ArchivoEvidencia,
+    Etiqueta,
     Evidencia,
+    EvidenciaEtiqueta,
     MovimientoCustodia,
     TipoEntidad,
 )
-from app.schemas_evidencias import (
-    EvidenciaActualizar,
-    EvidenciaCrear,
-    EvidenciaRespuesta,
-    MovimientoCustodiaRespuesta,
-    PlantillaCatalogoItem,
+from app.respuestas import ok
+from app.schemas_evidencias import EvidenciaActualizar, EvidenciaCrear, Motivo
+from app.seguridad import (
+    UsuarioActual,
+    exigir_rol_directo,
+    obtener_usuario_actual,
+    roles_en_caso,
+    verificar_escritura,
+    verificar_lectura,
 )
+from app.services.custodia import registrar_bitacora, registrar_movimiento
 from app.services.plantillas import (
-    PLANTILLA_META_KEY,
-    listar_plantillas_equipo5,
-    preparar_atributos_actualizacion_historica,
-    preparar_atributos_creacion,
+    ErrorPlantillaHistorica,
+    construir_catalogo_tipos,
+    inyectar_metadatos_plantilla,
+    resolver_plantilla_creacion,
+    resolver_plantilla_edicion,
+    sanitizar_atributos_cliente,
 )
-
-router = APIRouter(
-    prefix="/api/v1/capturista",
-    tags=["Capturista - Evidencias y Plantillas"],
+from app.services.serializacion import (
+    archivo_a_dict,
+    evidencia_con_contenido,
+    evidencia_detalle,
+    evidencia_resumen,
 )
+from app.services.validacion import limpiar_texto, validar_valor
+
+router = APIRouter(prefix="/api/v1/capturista", tags=["Capturista: evidencias"])
 
 
-def _extraer_usuario_id(usuario_actual: Any) -> Optional[Any]:
-    if isinstance(usuario_actual, dict):
-        return usuario_actual.get("id") or usuario_actual.get("sub") or usuario_actual.get("usuario_id")
-    return getattr(usuario_actual, "id", None) or getattr(usuario_actual, "sub", None)
+_validar_api_key = requerir_api_key("evidencias:leer")
 
 
-def _registrar_movimiento_custodia(
-    db: Session,
-    evidencia_id: int,
-    tipo_movimiento: str,
-    observaciones: str,
-    usuario_actual: Any,
-) -> None:
-    """Inserta un registro en MovimientoCustodia respetando los atributos del modelo."""
-    datos_mov: Dict[str, Any] = {}
-    if hasattr(MovimientoCustodia, "evidencia_id"):
-        datos_mov["evidencia_id"] = evidencia_id
-    elif hasattr(MovimientoCustodia, "id_evidencia"):
-        datos_mov["id_evidencia"] = evidencia_id
-
-    if hasattr(MovimientoCustodia, "tipo_movimiento"):
-        datos_mov["tipo_movimiento"] = tipo_movimiento
-    elif hasattr(MovimientoCustodia, "accion"):
-        datos_mov["accion"] = tipo_movimiento
-
-    if hasattr(MovimientoCustodia, "observaciones"):
-        datos_mov["observaciones"] = observaciones
-    elif hasattr(MovimientoCustodia, "descripcion"):
-        datos_mov["descripcion"] = observaciones
-
-    usuario_id = _extraer_usuario_id(usuario_actual)
-    if usuario_id is not None:
-        if hasattr(MovimientoCustodia, "usuario_id"):
-            datos_mov["usuario_id"] = usuario_id
-        elif hasattr(MovimientoCustodia, "id_usuario"):
-            datos_mov["id_usuario"] = usuario_id
-
-    if hasattr(MovimientoCustodia, "fecha_movimiento"):
-        datos_mov["fecha_movimiento"] = datetime.now(timezone.utc)
-
-    movimiento = MovimientoCustodia(**datos_mov)
-    db.add(movimiento)
+def _credencial_servicio(db: Session, x_api_key: Optional[str]) -> bool:
+    """Si llega X-API-Key siempre se valida (nunca se degrada a solo JWT)."""
+    if x_api_key is None:
+        return False
+    _validar_api_key(x_api_key=x_api_key, db=db)
+    return True
 
 
-def _obtener_evidencia_activa_o_404(db: Session, evidencia_id: int) -> Evidencia:
-    evidencia = db.query(Evidencia).filter(Evidencia.id == evidencia_id).first()
+def _ip(request: Request) -> Optional[str]:
+    return request.client.host if request.client else None
+
+
+def _auth_header(request: Optional[Request]) -> Optional[str]:
+    if request is None:
+        return None
+    return request.headers.get("authorization")
+
+
+def dir_evidencias() -> Path:
+    por_defecto = Path(__file__).resolve().parents[3] / "data" / "evidencias"
+    return Path(os.getenv("EVIDENCIAS_DIR") or por_defecto).resolve()
+
+
+def _max_bytes() -> int:
+    return int(os.getenv("EVIDENCIAS_MAX_MB", "20")) * 1024 * 1024
+
+
+# --- Reglas compartidas (también las usa relaciones.py) --------------------
+
+
+def obtener_evidencia(db: Session, id_evidencia: int) -> Evidencia:
+    evidencia = db.get(Evidencia, id_evidencia)
     if not evidencia:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Evidencia con id={evidencia_id} no encontrada.",
-        )
-    if getattr(evidencia, "eliminado", False) is True or getattr(evidencia, "activo", True) is False:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Evidencia con id={evidencia_id} no disponible o dada de baja.",
-        )
+        raise HTTPException(404, "Evidencia no encontrada")
     return evidencia
 
 
-@router.get(
-    "/plantillas",
-    response_model=List[PlantillaCatalogoItem],
-    summary="Listar plantillas disponibles de Equipo 5 normalizadas al catálogo v0.3",
-)
-async def consultar_plantillas_disponibles(
-    request: Request,
-    tipo_entidad: Optional[str] = Query(None, description="Filtrar por clave de tipo de entidad"),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
-):
-    auth_header = request.headers.get("Authorization")
-    return await listar_plantillas_equipo5(
-        authorization_header=auth_header,
-        tipo_entidad_clave=tipo_entidad,
+def _bloquear(db: Session, id_evidencia: int) -> Evidencia:
+    evidencia = (
+        db.query(Evidencia)
+        .filter(Evidencia.id_evidencia == id_evidencia)
+        .populate_existing()
+        .with_for_update(of=Evidencia)
+        .first()
     )
+    if not evidencia:
+        raise HTTPException(404, "Evidencia no encontrada")
+    if not evidencia.activo:
+        raise HTTPException(409, "La evidencia está dada de baja")
+    return evidencia
 
 
-@router.post(
-    "/evidencias",
-    response_model=EvidenciaRespuesta,
-    status_code=status.HTTP_201_CREATED,
-    summary="Registrar una nueva evidencia con soporte de plantilla Equipo 5",
-)
-async def crear_evidencia(
+def _lectura_sensible(db: Session, usuario: UsuarioActual, id_caso: int) -> None:
+    """Archivos y custodia: ADMIN o CAPTURISTA asignado como CAPTURISTA."""
+    verificar_lectura(db, usuario, id_caso)
+    if usuario.rol != "ADMINISTRADOR":
+        if "CAPTURISTA" not in roles_en_caso(db, usuario.id_usuario, id_caso):
+            raise HTTPException(403, "Sin permiso para archivos ni custodia")
+
+
+def _tipo(db: Session, id_tipo: Optional[int], clave: Optional[str]) -> TipoEntidad:
+    consulta = db.query(TipoEntidad).filter(TipoEntidad.activo.is_(True))
+    if id_tipo is not None:
+        consulta = consulta.filter(TipoEntidad.id_tipo_entidad == id_tipo)
+    if clave is not None:
+        consulta = consulta.filter(TipoEntidad.clave == clave)
+    tipo = consulta.first()
+    if not tipo:
+        raise HTTPException(404, "Tipo de entidad no encontrado o inactivo")
+    return tipo
+
+
+def _valor_principal(
+    tipo: TipoEntidad,
+    atributos: dict,
+    campos_definicion: Optional[list[dict]] = None,
+) -> tuple[dict, str]:
+    """Valida contra la definición de plantilla (E5 o catálogo local) y calcula valor_principal."""
+    atributos_usuario = sanitizar_atributos_cliente(atributos)
+    lista_campos = (
+        campos_definicion
+        if campos_definicion is not None
+        else list(tipo.atributos or [])
+    )
+    campos = {c["nombre"]: c for c in lista_campos}
+    desconocidos = sorted(set(atributos_usuario) - set(campos))
+    if desconocidos:
+        raise HTTPException(422, f"Atributos no definidos: {', '.join(desconocidos)}")
+
+    limpios: dict = {}
+    for nombre, campo in campos.items():
+        valor = atributos_usuario.get(nombre)
+        if isinstance(valor, str):
+            valor = limpiar_texto(valor, 2000)
+        if valor is None or valor == "" or valor == []:
+            if campo.get("requerido") or campo.get("obligatorio") or campo.get("principal"):
+                raise HTTPException(422, f"Falta el atributo requerido '{nombre}'")
+            continue
+        elementos = valor if campo.get("multiple") else [valor]
+        if campo.get("multiple") and not isinstance(valor, list):
+            raise HTTPException(422, f"'{nombre}' debe ser una lista")
+        if campo.get("multiple"):
+            elementos = [
+                limpiar_texto(el, 2000) if isinstance(el, str) else el
+                for el in elementos
+            ]
+            valor = elementos
+        for elemento in elementos:
+            validar_valor(campo, elemento)
+        limpios[nombre] = valor
+
+    principal = next((c for c in campos.values() if c.get("principal")), None)
+    if not principal:
+        raise HTTPException(422, "El tipo de entidad no tiene atributo principal")
+    val_primario = limpios[principal["nombre"]]
+    if isinstance(val_primario, list):
+        texto = str(val_primario[0])
+    else:
+        texto = str(val_primario)
+    if tipo.clave == "ALIAS" and limpios.get("plataforma"):
+        texto = f"{limpios['plataforma']}:{texto}"
+    if len(texto) > 500:
+        raise HTTPException(422, "El valor principal excede 500 caracteres")
+    return limpios, texto
+
+
+def _serial(valor):
+    return valor.isoformat() if hasattr(valor, "isoformat") else valor
+
+
+# --- Catálogo --------------------------------------------------------------
+
+
+@router.get("/tipos-entidad")
+def listar_tipos_entidad(
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    exigir_rol_directo(usuario)
+    tipos = (
+        db.query(TipoEntidad)
+        .filter(TipoEntidad.activo.is_(True))
+        .order_by(TipoEntidad.id_tipo_entidad)
+        .all()
+    )
+    return ok(construir_catalogo_tipos(tipos, _auth_header(request)))
+
+
+# --- Captura y consulta ----------------------------------------------------
+
+
+@router.post("/casos/{id_caso}/evidencias", status_code=status.HTTP_201_CREATED)
+def registrar_evidencia(
+    id_caso: int,
     payload: EvidenciaCrear,
     request: Request,
     db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    tipo_entidad = (
-        db.query(TipoEntidad)
-        .filter(TipoEntidad.id == payload.tipo_entidad_id)
-        .first()
+    verificar_escritura(db, usuario, id_caso)
+    tipo = _tipo(db, payload.id_tipo_entidad, payload.clave_tipo)
+    plantilla = resolver_plantilla_creacion(
+        tipo,
+        _auth_header(request),
+        plantilla_id_e5=payload.plantilla_id,
     )
-    if not tipo_entidad:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"TipoEntidad con id={payload.tipo_entidad_id} no existe.",
+    atributos_validados, principal = _valor_principal(
+        tipo,
+        payload.atributos,
+        campos_definicion=plantilla["campos"],
+    )
+    atributos_finales = inyectar_metadatos_plantilla(atributos_validados, plantilla)
+    try:
+        evidencia = Evidencia(
+            id_caso=id_caso,
+            id_tipo_entidad=tipo.id_tipo_entidad,
+            valor_principal=principal,
+            atributos=atributos_finales,
+            fuente=limpiar_texto(payload.fuente, 300),
+            herramienta=limpiar_texto(payload.herramienta, 150),
+            fecha_obtencion=payload.fecha_obtencion,
+            notas=limpiar_texto(payload.notas, 5000) or None,
+            id_capturista=usuario.id_usuario,
         )
-
-    auth_header = request.headers.get("Authorization")
-    atributos_validados = await preparar_atributos_creacion(
-        atributos_entrada=payload.atributos,
-        plantilla_id=payload.plantilla_id,
-        authorization_header=auth_header,
+        db.add(evidencia)
+        db.flush()
+        registrar_movimiento(
+            db,
+            evidencia,
+            "ALTA",
+            usuario,
+            nuevos={
+                "clave_tipo": tipo.clave,
+                "valor_principal": principal,
+                "atributos": atributos_finales,
+                "fuente": evidencia.fuente,
+                "herramienta": evidencia.herramienta,
+                "fecha_obtencion": _serial(evidencia.fecha_obtencion),
+            },
+            accion_bitacora="ALTA_EVIDENCIA",
+            ip=_ip(request),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(evidencia)
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=plantilla["campos"],
+            edicion_habilitada=True,
+        ),
+        "Evidencia registrada",
     )
 
-    datos_evidencia: Dict[str, Any] = {
-        "id_caso": payload.id_caso,
-        "atributos": atributos_validados,
-    }
-    if hasattr(Evidencia, "tipo_entidad_id"):
-        datos_evidencia["tipo_entidad_id"] = payload.tipo_entidad_id
-    elif hasattr(Evidencia, "id_tipo_entidad"):
-        datos_evidencia["id_tipo_entidad"] = payload.tipo_entidad_id
 
-    if hasattr(Evidencia, "titulo") and payload.titulo is not None:
-        datos_evidencia["titulo"] = payload.titulo
-    if hasattr(Evidencia, "descripcion") and payload.descripcion is not None:
-        datos_evidencia["descripcion"] = payload.descripcion
-    if hasattr(Evidencia, "ubicacion_hallazgo") and payload.ubicacion_hallazgo is not None:
-        datos_evidencia["ubicacion_hallazgo"] = payload.ubicacion_hallazgo
-    if hasattr(Evidencia, "fecha_registro"):
-        datos_evidencia["fecha_registro"] = datetime.now(timezone.utc)
-
-    nueva_evidencia = Evidencia(**datos_evidencia)
-    db.add(nueva_evidencia)
-    db.flush()
-
-    meta_plantilla = atributos_validados.get(PLANTILLA_META_KEY)
-    detalle_plantilla = (
-        f" con plantilla Equipo 5 '{meta_plantilla['plantilla_id']}' v{meta_plantilla['version']}"
-        if isinstance(meta_plantilla, dict)
-        else ""
-    )
-    _registrar_movimiento_custodia(
-        db=db,
-        evidencia_id=nueva_evidencia.id,
-        tipo_movimiento="REGISTRO_INICIAL",
-        observaciones=f"Alta de evidencia en caso #{payload.id_caso}{detalle_plantilla}.",
-        usuario_actual=usuario_actual,
-    )
-
-    db.commit()
-    db.refresh(nueva_evidencia)
-    return nueva_evidencia
+def _like(texto: str) -> str:
+    escapado = texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escapado}%"
 
 
-@router.get(
-    "/evidencias",
-    response_model=List[EvidenciaRespuesta],
-    summary="Buscar y listar evidencias registradas",
-)
-def listar_evidencias(
-    id_caso: Optional[int] = Query(None, gt=0),
-    tipo_entidad_id: Optional[int] = Query(None, gt=0),
-    plantilla_id: Optional[str] = Query(None, description="Filtrar por ID de plantilla en JSONB"),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+@router.get("/casos/{id_caso}/evidencias")
+def buscar_evidencias(
+    id_caso: int,
+    q: Optional[str] = Query(None, max_length=200),
+    tipo: Optional[str] = None,
+    etiqueta: Optional[str] = Query(None, max_length=40),
+    id_capturista: Optional[int] = None,
+    desde: Optional[datetime] = Query(None),
+    hasta: Optional[datetime] = Query(None),
+    con_archivo: Optional[bool] = None,
+    incluir_bajas: bool = False,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    incluir_contenido: bool = False,
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    query = db.query(Evidencia)
-    if hasattr(Evidencia, "eliminado"):
-        query = query.filter(Evidencia.eliminado.is_(False))
-    elif hasattr(Evidencia, "activo"):
-        query = query.filter(Evidencia.activo.is_(True))
+    verificar_lectura(db, usuario, id_caso)
+    con_clave = _credencial_servicio(db, x_api_key)
+    if incluir_contenido and not con_clave:
+        # Propuesta del contrato: el contenido exige JWT + X-API-Key (E9).
+        raise HTTPException(401, "incluir_contenido requiere JWT y X-API-Key")
+    if desde and hasta and desde.date() > hasta.date():
+        raise HTTPException(422, "'desde' no puede ser posterior a 'hasta'")
 
-    if id_caso is not None:
-        query = query.filter(Evidencia.id_caso == id_caso)
+    consulta = db.query(Evidencia).filter(Evidencia.id_caso == id_caso)
+    if not incluir_bajas:
+        consulta = consulta.filter(Evidencia.activo.is_(True))
+    if q and q.strip():
+        patron = _like(q.strip())
+        consulta = consulta.filter(
+            or_(
+                Evidencia.valor_principal.ilike(patron, escape="\\"),
+                Evidencia.fuente.ilike(patron, escape="\\"),
+                Evidencia.herramienta.ilike(patron, escape="\\"),
+                Evidencia.notas.ilike(patron, escape="\\"),
+            )
+        )
+    if tipo:
+        consulta = consulta.join(TipoEntidad).filter(
+            TipoEntidad.clave == tipo.strip().upper()
+        )
+    if etiqueta:
+        consulta = consulta.filter(
+            exists().where(
+                and_(
+                    EvidenciaEtiqueta.id_evidencia == Evidencia.id_evidencia,
+                    EvidenciaEtiqueta.id_etiqueta == Etiqueta.id_etiqueta,
+                    Etiqueta.nombre == etiqueta.strip().lower(),
+                )
+            )
+        )
+    if id_capturista is not None:
+        consulta = consulta.filter(Evidencia.id_capturista == id_capturista)
+    if desde:
+        inicio = datetime.combine(desde.date(), time.min, tzinfo=timezone.utc)
+        consulta = consulta.filter(Evidencia.fecha_obtencion >= inicio)
+    if hasta:
+        fin = datetime.combine(hasta.date(), time.max, tzinfo=timezone.utc)
+        consulta = consulta.filter(Evidencia.fecha_obtencion <= fin)
+    if con_archivo is not None:
+        con = exists().where(
+            and_(
+                ArchivoEvidencia.id_evidencia == Evidencia.id_evidencia,
+                ArchivoEvidencia.activo.is_(True),
+            )
+        )
+        consulta = consulta.filter(con if con_archivo else ~con)
 
-    if tipo_entidad_id is not None:
-        if hasattr(Evidencia, "tipo_entidad_id"):
-            query = query.filter(Evidencia.tipo_entidad_id == tipo_entidad_id)
-        elif hasattr(Evidencia, "id_tipo_entidad"):
-            query = query.filter(Evidencia.id_tipo_entidad == tipo_entidad_id)
+    total = consulta.count()
+    filas = (
+        consulta.order_by(Evidencia.id_evidencia.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+    return ok(
+        {
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "items": [
+                (evidencia_con_contenido if incluir_contenido else evidencia_resumen)(e)
+                for e in filas
+            ],
+        },
+        "Evidencias obtenidas",
+    )
 
-    resultados = query.order_by(Evidencia.id.desc()).offset(skip).limit(limit).all()
 
-    if plantilla_id:
-        resultados = [
-            ev
-            for ev in resultados
-            if isinstance(ev.atributos, dict)
-            and isinstance(ev.atributos.get(PLANTILLA_META_KEY), dict)
-            and str(ev.atributos[PLANTILLA_META_KEY].get("plantilla_id")) == str(plantilla_id)
-        ]
-
-    return resultados
-
-
-@router.get(
-    "/evidencias/{evidencia_id}",
-    summary="Consultar detalle completo de una evidencia, sus archivos y custodia",
-)
-def obtener_detalle_evidencia(
-    evidencia_id: int,
+@router.get("/evidencias/{id_evidencia}")
+def consultar_evidencia(
+    id_evidencia: int,
+    request: Request,
+    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    evidencia = _obtener_evidencia_activa_o_404(db, evidencia_id)
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_lectura(db, usuario, evidencia.id_caso)
+    _credencial_servicio(db, x_api_key)
 
-    archivos_query = db.query(ArchivoEvidencia)
-    if hasattr(ArchivoEvidencia, "evidencia_id"):
-        archivos = archivos_query.filter(ArchivoEvidencia.evidencia_id == evidencia_id).all()
-    elif hasattr(ArchivoEvidencia, "id_evidencia"):
-        archivos = archivos_query.filter(ArchivoEvidencia.id_evidencia == evidencia_id).all()
-    else:
-        archivos = []
+    try:
+        plantilla = resolver_plantilla_edicion(
+            evidencia.tipo,
+            evidencia.atributos,
+            _auth_header(request),
+        )
+        campos = plantilla["campos"]
+        edicion_habilitada = True
+    except ErrorPlantillaHistorica:
+        # Conserva la consulta de la evidencia aunque la versión histórica no esté disponible
+        campos = None
+        edicion_habilitada = False
 
-    return {
-        "evidencia": EvidenciaRespuesta.model_validate(evidencia),
-        "plantilla_meta": (evidencia.atributos or {}).get(PLANTILLA_META_KEY)
-        if isinstance(evidencia.atributos, dict)
-        else None,
-        "total_archivos": len(archivos),
-        "archivos": [
-            {
-                "id": getattr(a, "id", None),
-                "nombre_archivo": getattr(a, "nombre_archivo", getattr(a, "nombre", None)),
-                "hash_sha256": getattr(a, "hash_sha256", getattr(a, "checksum", None)),
-                "fecha_subida": getattr(a, "fecha_subida", getattr(a, "fecha_registro", None)),
-            }
-            for a in archivos
-        ],
-    }
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=campos,
+            edicion_habilitada=edicion_habilitada,
+        ),
+        "Evidencia obtenida",
+    )
 
 
-@router.patch(
-    "/evidencias/{evidencia_id}",
-    response_model=EvidenciaRespuesta,
-    summary="Modificar evidencia aplicando validación histórica no destructiva",
-)
-async def actualizar_evidencia(
-    evidencia_id: int,
+@router.put("/evidencias/{id_evidencia}")
+def modificar_evidencia(
+    id_evidencia: int,
     payload: EvidenciaActualizar,
     request: Request,
     db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    evidencia = _obtener_evidencia_activa_o_404(db, evidencia_id)
-    auth_header = request.headers.get("Authorization")
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    evidencia = _bloquear(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
 
-    atributos_finales, nota_plantilla = await preparar_atributos_actualizacion_historica(
-        atributos_actuales=evidencia.atributos,
-        atributos_nuevos=payload.atributos,
-        plantilla_id_solicitud=payload.plantilla_id,
-        authorization_header=auth_header,
-    )
-
-    evidencia.atributos = atributos_finales
-
-    if hasattr(evidencia, "titulo") and payload.titulo is not None:
-        evidencia.titulo = payload.titulo
-    if hasattr(evidencia, "descripcion") and payload.descripcion is not None:
-        evidencia.descripcion = payload.descripcion
-    if hasattr(evidencia, "ubicacion_hallazgo") and payload.ubicacion_hallazgo is not None:
-        evidencia.ubicacion_hallazgo = payload.ubicacion_hallazgo
-
-    observacion = payload.motivo_modificacion or "Actualización de metadatos/atributos de evidencia."
-    if nota_plantilla:
-        observacion = f"{observacion} [{nota_plantilla}]"
-
-    _registrar_movimiento_custodia(
-        db=db,
-        evidencia_id=evidencia.id,
-        tipo_movimiento="MODIFICACION",
-        observaciones=observacion,
-        usuario_actual=usuario_actual,
-    )
-
-    db.commit()
-    db.refresh(evidencia)
-    return evidencia
-
-
-@router.delete(
-    "/evidencias/{evidencia_id}",
-    status_code=status.HTTP_200_OK,
-    summary="Dar de baja lógica (soft delete) una evidencia",
-)
-def eliminar_evidencia_logica(
-    evidencia_id: int,
-    motivo: str = Query("Baja lógica solicitada por capturista", max_length=500),
-    db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
-):
-    evidencia = _obtener_evidencia_activa_o_404(db, evidencia_id)
-
-    if hasattr(evidencia, "eliminado"):
-        evidencia.eliminado = True
-    elif hasattr(evidencia, "activo"):
-        evidencia.activo = False
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="El modelo Evidencia no soporta borrado lógico (falta campo eliminado/activo).",
+    try:
+        plantilla = resolver_plantilla_edicion(
+            evidencia.tipo,
+            evidencia.atributos,
+            _auth_header(request),
         )
+    except ErrorPlantillaHistorica as exc:
+        raise HTTPException(exc.codigo_http, exc.detalle) from exc
 
-    _registrar_movimiento_custodia(
-        db=db,
-        evidencia_id=evidencia.id,
-        tipo_movimiento="BAJA_LOGICA",
-        observaciones=motivo,
-        usuario_actual=usuario_actual,
+    nuevos: dict = {}
+    if payload.atributos is not None:
+        atributos_validados, principal = _valor_principal(
+            evidencia.tipo,
+            payload.atributos,
+            campos_definicion=plantilla["campos"],
+        )
+        atributos_finales = inyectar_metadatos_plantilla(
+            atributos_validados,
+            plantilla,
+        )
+        nuevos.update(atributos=atributos_finales, valor_principal=principal)
+    if payload.fuente is not None:
+        nuevos["fuente"] = limpiar_texto(payload.fuente, 300)
+    if payload.herramienta is not None:
+        nuevos["herramienta"] = limpiar_texto(payload.herramienta, 150)
+    if payload.fecha_obtencion is not None:
+        nuevos["fecha_obtencion"] = payload.fecha_obtencion
+    if "notas" in payload.model_fields_set:  # notas=null limpia las notas
+        nuevos["notas"] = limpiar_texto(payload.notas, 5000) or None
+    motivo = limpiar_texto(payload.motivo, 500)
+    if len(motivo or "") < 5:
+        raise HTTPException(422, "El motivo debe tener al menos 5 caracteres")
+
+    cambios = {k: v for k, v in nuevos.items() if getattr(evidencia, k) != v}
+    if not cambios:
+        raise HTTPException(400, "No hay cambios que guardar")
+    antes = {k: _serial(getattr(evidencia, k)) for k in cambios}
+    try:
+        for campo, valor in cambios.items():
+            setattr(evidencia, campo, valor)
+        evidencia.version += 1
+        registrar_movimiento(
+            db,
+            evidencia,
+            "MODIFICACION",
+            usuario,
+            anteriores=antes,
+            nuevos={k: _serial(v) for k, v in cambios.items()},
+            motivo=motivo,
+            accion_bitacora="MODIFICAR_EVIDENCIA",
+            ip=_ip(request),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(evidencia)
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=plantilla["campos"],
+            edicion_habilitada=True,
+        ),
+        "Evidencia modificada",
     )
 
-    db.commit()
-    return {"mensaje": f"Evidencia {evidencia_id} dada de baja lógicamente.", "id": evidencia_id}
 
-
-@router.get(
-    "/evidencias/{evidencia_id}/custodia",
-    response_model=List[MovimientoCustodiaRespuesta],
-    summary="Consultar cadena de custodia de una evidencia",
-)
-def consultar_cadena_custodia(
-    evidencia_id: int,
+@router.patch("/evidencias/{id_evidencia}/baja")
+def dar_de_baja_evidencia(
+    id_evidencia: int,
+    payload: Motivo,
+    request: Request,
     db: Session = Depends(get_db),
-    usuario_actual: Any = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    _ = _obtener_evidencia_activa_o_404(db, evidencia_id)
+    """Baja lógica: la evidencia nunca se borra físicamente."""
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    evidencia = _bloquear(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    motivo = limpiar_texto(payload.motivo, 500)
+    if len(motivo or "") < 5:
+        raise HTTPException(422, "El motivo debe tener al menos 5 caracteres")
+    try:
+        evidencia.activo = False
+        evidencia.version += 1
+        registrar_movimiento(
+            db,
+            evidencia,
+            "BAJA_LOGICA",
+            usuario,
+            anteriores={"activo": True},
+            nuevos={"activo": False},
+            motivo=motivo,
+            accion_bitacora="BAJA_EVIDENCIA",
+            ip=_ip(request),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return ok({"id_evidencia": id_evidencia, "activo": False}, "Evidencia dada de baja")
 
-    query = db.query(MovimientoCustodia)
-    if hasattr(MovimientoCustodia, "evidencia_id"):
-        query = query.filter(MovimientoCustodia.evidencia_id == evidencia_id)
-    elif hasattr(MovimientoCustodia, "id_evidencia"):
-        query = query.filter(MovimientoCustodia.id_evidencia == evidencia_id)
 
-    return query.order_by(MovimientoCustodia.id.asc()).all()
+@router.get("/evidencias/{id_evidencia}/custodia")
+def consultar_cadena_custodia(
+    id_evidencia: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    evidencia = obtener_evidencia(db, id_evidencia)
+    _lectura_sensible(db, usuario, evidencia.id_caso)
+    filas = (
+        db.query(MovimientoCustodia)
+        .filter(MovimientoCustodia.id_evidencia == id_evidencia)
+        .order_by(MovimientoCustodia.id_movimiento)
+        .all()
+    )
+    registrar_bitacora(
+        db, usuario, "CONSULTA_CUSTODIA", "evidencias", id_evidencia,
+        evidencia.id_caso, ip=_ip(request),
+    )  # fmt: skip
+    db.commit()
+    return ok(
+        [
+            {
+                "id_movimiento": m.id_movimiento,
+                "accion": m.accion,
+                "version": m.version,
+                "datos_anteriores": m.datos_anteriores,
+                "datos_nuevos": m.datos_nuevos,
+                "motivo": m.motivo,
+                "id_usuario": m.id_usuario,
+                "ip_origen": None if m.ip_origen is None else str(m.ip_origen),
+                "fecha_movimiento": _serial(m.fecha_movimiento),
+            }
+            for m in filas
+        ],
+        "Cadena de custodia obtenida",
+    )
+
+
+# --- Archivos --------------------------------------------------------------
+
+_FIRMAS = [
+    (b"\x89PNG\r\n\x1a\n", "image/png", {".png"}),
+    (b"\xff\xd8\xff", "image/jpeg", {".jpg", ".jpeg"}),
+    (b"GIF8", "image/gif", {".gif"}),
+    (b"%PDF-", "application/pdf", {".pdf"}),
+]
+_OFFICE = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+_TEXTO = {".txt": "text/plain", ".csv": "text/csv", ".json": "application/json"}
+
+
+def _tipo_mime(inicio: bytes, extension: str) -> Optional[str]:
+    """Tipo según la firma binaria (no según lo que declara el cliente)."""
+    for firma, mime, extensiones in _FIRMAS:
+        if inicio.startswith(firma) and extension in extensiones:
+            return mime
+    if inicio[:4] == b"RIFF" and inicio[8:12] == b"WEBP" and extension == ".webp":
+        return "image/webp"
+    if inicio.startswith(b"PK\x03\x04") and extension in _OFFICE:
+        return _OFFICE[extension]
+    if extension in _TEXTO and b"\x00" not in inicio:
+        try:
+            inicio.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            if exc.start < len(inicio) - 4:  # corte en mitad de un carácter: ok
+                return None
+        return _TEXTO[extension]
+    return None
+
+
+def _ruta(clave: str) -> Path:
+    base = dir_evidencias()
+    ruta = (base / clave).resolve()
+    if not ruta.is_relative_to(base):
+        raise HTTPException(400, "Ruta de archivo no válida")
+    return ruta
+
+
+def _sha256(ruta: Path) -> str:
+    with ruta.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+@router.post("/evidencias/{id_evidencia}/archivos", status_code=status.HTTP_201_CREATED)
+def cargar_archivo(
+    id_evidencia: int,
+    request: Request,
+    archivo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    evidencia = _bloquear(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+
+    nombre = Path((archivo.filename or "").replace("\\", "/")).name
+    nombre = limpiar_texto(nombre, 255) or "archivo"
+    extension = Path(nombre).suffix.lower()
+    inicio = archivo.file.read(8192)
+    archivo.file.seek(0)
+    if not inicio:
+        raise HTTPException(422, "El archivo está vacío")
+    mime = _tipo_mime(inicio, extension)
+    if not mime:
+        raise HTTPException(415, "Tipo de archivo no permitido o firma no coincide")
+
+    # El nombre en disco lo genera el servidor, nunca el usuario.
+    clave = f"{evidencia.id_caso}/{id_evidencia}/{uuid.uuid4().hex}{extension}"
+    ruta = _ruta(clave)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    huella, tamano = hashlib.sha256(), 0
+    try:
+        with ruta.open("xb") as destino:
+            while bloque := archivo.file.read(1024 * 1024):
+                tamano += len(bloque)
+                if tamano > _max_bytes():
+                    raise HTTPException(413, "El archivo excede el tamaño máximo")
+                huella.update(bloque)
+                destino.write(bloque)
+        registro = ArchivoEvidencia(
+            id_evidencia=id_evidencia,
+            nombre_original=nombre,
+            clave_almacenamiento=clave,
+            tipo_mime=mime,
+            tamano_bytes=tamano,
+            hash_sha256=huella.hexdigest(),
+            id_usuario_carga=usuario.id_usuario,
+        )
+        db.add(registro)
+        db.flush()
+        # Decisión: la carga NO incrementa la versión (modelo de datos v0.2).
+        registrar_movimiento(
+            db,
+            evidencia,
+            "CARGA_ARCHIVO",
+            usuario,
+            nuevos={
+                "id_archivo": registro.id_archivo,
+                "nombre_original": nombre,
+                "tipo_mime": mime,
+                "tamano_bytes": tamano,
+                "hash_sha256": registro.hash_sha256,
+            },
+            accion_bitacora="CARGAR_ARCHIVO",
+            ip=_ip(request),
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        ruta.unlink(missing_ok=True)
+        raise
+    db.refresh(registro)
+    return ok(archivo_a_dict(registro), "Archivo cargado")
+
+
+def _archivo_verificado(db, usuario, id_archivo):
+    """Archivo, evidencia y estado de integridad (hash recalculado)."""
+    registro = db.get(ArchivoEvidencia, id_archivo)
+    if not registro or not registro.activo:
+        raise HTTPException(404, "Archivo no encontrado")
+    evidencia = obtener_evidencia(db, registro.id_evidencia)
+    if not evidencia.activo:
+        raise HTTPException(404, "Archivo no encontrado")
+    _lectura_sensible(db, usuario, evidencia.id_caso)
+    ruta = _ruta(registro.clave_almacenamiento)
+    actual = _sha256(ruta) if ruta.is_file() else None
+    return registro, evidencia, ruta, actual
+
+
+def _custodia_verificacion(db, request, usuario, evidencia, registro, actual):
+    resultado = {
+        "id_archivo": registro.id_archivo,
+        "integro": actual == registro.hash_sha256,
+        "hash_registrado": registro.hash_sha256,
+        "hash_actual": actual,
+    }
+    registrar_movimiento(
+        db, evidencia, "VERIFICACION_HASH", usuario, nuevos=resultado,
+        accion_bitacora="VERIFICAR_ARCHIVO", ip=_ip(request),
+    )  # fmt: skip
+    db.commit()
+    return resultado
+
+
+@router.get("/archivos/{id_archivo}/verificacion")
+def verificar_integridad(
+    id_archivo: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    registro, evidencia, _, actual = _archivo_verificado(db, usuario, id_archivo)
+    resultado = _custodia_verificacion(
+        db, request, usuario, evidencia, registro, actual
+    )
+    if actual is None:
+        raise HTTPException(410, "El archivo ya no está en el almacenamiento")
+    return ok(resultado, "Archivo íntegro" if resultado["integro"] else "ALTERADO")
+
+
+@router.get("/archivos/{id_archivo}/descarga")
+def descargar_archivo(
+    id_archivo: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    registro, evidencia, ruta, actual = _archivo_verificado(db, usuario, id_archivo)
+    if actual != registro.hash_sha256:
+        _custodia_verificacion(db, request, usuario, evidencia, registro, actual)
+        if actual is None:
+            raise HTTPException(410, "El archivo ya no está en el almacenamiento")
+        raise HTTPException(409, "El archivo no coincide con su SHA-256; no se entrega")
+    registrar_movimiento(
+        db, evidencia, "DESCARGA_ARCHIVO", usuario,
+        nuevos={"id_archivo": id_archivo}, accion_bitacora="DESCARGAR_ARCHIVO",
+        ip=_ip(request),
+    )  # fmt: skip
+    db.commit()
+    return FileResponse(
+        ruta,
+        media_type=registro.tipo_mime,
+        filename=registro.nombre_original,
+        content_disposition_type="attachment",
+        headers={
+            "X-Hash-SHA256": registro.hash_sha256,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
