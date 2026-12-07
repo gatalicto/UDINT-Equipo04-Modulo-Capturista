@@ -1,6 +1,7 @@
 """Configuración del Módulo Capturista leída de variables de entorno (.env)."""
 
 import os
+from zoneinfo import ZoneInfo
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,10 @@ class Configuracion:
     )
     max_archivo_mb: int = field(
         default_factory=lambda: int(os.getenv("MAX_ARCHIVO_MB", "20"))
+    )
+    # Misma zona que usa el resto de la plataforma (p. ej. Eq. 7)
+    zona_horaria: ZoneInfo = ZoneInfo(
+        os.getenv("UDINT_ZONA_HORARIA", "America/Mexico_City")
     )
     plantillas_url: str = field(
         default_factory=lambda: os.getenv("PLANTILLAS_URL", "").strip()

@@ -12,10 +12,14 @@ Equipo 2 publica la definitiva:
 
 Reglas de negocio acordadas en el equipo:
 
+* Roles generales: ADMINISTRADOR, CAPTURISTA y CONSULTOR. INVESTIGADOR es un
+  rol dentro del caso (asignaciones_caso.rol_en_caso) y SERVICIO no existe.
 * ADMINISTRADOR: acceso global sin asignación.
-* Lectura: cualquier otro rol necesita una asignación activa en el caso
-  (INVESTIGADOR y CAPTURISTA son roles dentro del expediente). CONSULTOR no
-  tiene acceso global; el Eq. 7 lee con su propia vista y permisos.
+* CONSULTOR: sin acceso a esta API, aunque tenga asignación (el Eq. 7 lee
+  con su propia vista y permisos).
+* Lectura: asignación activa en el caso con cualquier rol_en_caso.
+* Consulta delegada (X-API-Key, p. ej. Eq. 9): solo listado y detalle de
+  evidencias, con los permisos del usuario del JWT.
 * Escritura: ADMINISTRADOR o asignación activa como CAPTURISTA, y solo en
   casos ABIERTO o EN INVESTIGACION. EN PAUSA y CERRADO son de solo lectura,
   incluso para administradores.
@@ -35,7 +39,13 @@ from app import auth_jwt
 from app.capturista.database import get_db
 from app.capturista.models import AsignacionCaso, Caso
 
-ROLES_VALIDOS = {"CAPTURISTA", "INVESTIGADOR", "ADMINISTRADOR", "CONSULTOR", "SERVICIO"}
+ROLES_GENERALES = {"ADMINISTRADOR", "CAPTURISTA", "CONSULTOR"}
+ROLES_CON_ACCESO = {"ADMINISTRADOR", "CAPTURISTA"}
+# Únicas rutas que acepta una consulta delegada con X-API-Key.
+RUTAS_DELEGADAS = {
+    "/api/v1/capturista/casos/{id_caso}/evidencias",
+    "/api/v1/capturista/evidencias/{id_evidencia}",
+}
 ESTATUS_ESCRITURA = {"ABIERTO", "EN INVESTIGACION"}
 ALCANCE_LECTURA = "evidencias:leer"
 
@@ -84,11 +94,21 @@ def obtener_usuario_actual(
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sesión inválida") from exc
     rol = str(datos.get("rol") or "").upper()
-    if rol not in ROLES_VALIDOS:
+    if rol not in ROLES_GENERALES:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Rol no reconocido")
+    if rol not in ROLES_CON_ACCESO:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "El rol CONSULTOR no tiene acceso a esta API"
+        )
 
     servicio = None
     if x_api_key:
+        ruta = getattr(request.scope.get("route"), "path", "")
+        if request.method != "GET" or ruta not in RUTAS_DELEGADAS:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Las consultas delegadas solo pueden listar o consultar evidencias",
+            )
         credencial = auth_jwt.requerir_api_key(ALCANCE_LECTURA)(
             x_api_key=x_api_key, db=db
         )

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.capturista.database import get_db
 from app.capturista.models import AsignacionCaso, Caso, Etiqueta, Evidencia
-from app.capturista.respuestas import RutaCapturista, ok
+from app.capturista.respuestas import ok
 from app.capturista.seguridad import (
     ESTATUS_ESCRITURA,
     UsuarioActual,
@@ -17,11 +17,7 @@ from app.capturista.seguridad import (
 )
 from app.capturista.services import plantillas
 
-router = APIRouter(
-    prefix="/api/v1/capturista",
-    tags=["Capturista: casos y catálogos"],
-    route_class=RutaCapturista,
-)
+router = APIRouter(prefix="/api/v1/capturista", tags=["Capturista: casos y catálogos"])
 
 ESTATUS = ("ABIERTO", "EN INVESTIGACION", "EN PAUSA", "CERRADO")
 

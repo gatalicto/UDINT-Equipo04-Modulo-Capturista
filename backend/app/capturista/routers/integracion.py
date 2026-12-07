@@ -7,13 +7,14 @@
   permisos del usuario. El Eq. 7 y el Eq. 8 leen las tablas con SQL propio.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from app.capturista.config import config
 from app.capturista.database import get_db
 from app.capturista.models import (
     ArchivoEvidencia,
@@ -21,7 +22,7 @@ from app.capturista.models import (
     RelacionEvidencia,
     TipoEntidad,
 )
-from app.capturista.respuestas import RutaCapturista, ok
+from app.capturista.respuestas import ok
 from app.capturista.seguridad import (
     ESTATUS_ESCRITURA,
     UsuarioActual,
@@ -30,11 +31,7 @@ from app.capturista.seguridad import (
     verificar_lectura,
 )
 
-router = APIRouter(
-    prefix="/api/v1/capturista",
-    tags=["Capturista: integración"],
-    route_class=RutaCapturista,
-)
+router = APIRouter(prefix="/api/v1/capturista", tags=["Capturista: integración"])
 
 
 @router.get("/casos/{id_caso}/resumen")
@@ -67,12 +64,17 @@ def resumen_evidencia_caso(
         .filter(*activas, ArchivoEvidencia.activo.is_(True))
         .scalar()
     )
+    origen, destino = aliased(Evidencia), aliased(Evidencia)
     relaciones = (
         db.query(func.count(RelacionEvidencia.id_relacion))
-        .join(
-            Evidencia, Evidencia.id_evidencia == RelacionEvidencia.id_evidencia_origen
+        .join(origen, origen.id_evidencia == RelacionEvidencia.id_evidencia_origen)
+        .join(destino, destino.id_evidencia == RelacionEvidencia.id_evidencia_destino)
+        .filter(
+            RelacionEvidencia.activo.is_(True),
+            origen.id_caso == id_caso,
+            origen.activo.is_(True),
+            destino.activo.is_(True),
         )
-        .filter(*activas, RelacionEvidencia.activo.is_(True))
         .scalar()
     )
     capturistas = [
@@ -105,19 +107,46 @@ def estadisticas_evidencia(
     db: Session = Depends(get_db),
     _: UsuarioActual = Depends(requerir_roles("ADMINISTRADOR")),
 ):
-    """Estadísticas para el Equipo 8 (formato de su /estadisticas/evidencias)."""
-    filtros = [Evidencia.activo.is_(True)]
+    """Estadísticas globales de captura (solo ADMINISTRADOR).
+
+    ``desde`` y ``hasta`` son días completos e inclusivos en la zona horaria de
+    la plataforma. Las evidencias se filtran por ``fecha_registro`` y los
+    archivos por ``fecha_carga``, para contar a quien cargó archivos aunque
+    no haya registrado evidencias en el periodo.
+    """
+    if desde and hasta and desde > hasta:
+        raise HTTPException(
+            422,
+            "La fecha 'desde' no puede ser posterior a 'hasta'",
+        )
+    ZONA = config.zona_horaria
+    inicio = datetime.combine(desde, time.min, ZONA) if desde else None
+    fin = datetime.combine(hasta + timedelta(days=1), time.min, ZONA) if hasta else None
+    if db.get_bind().dialect.name == "sqlite":  # SQLite guarda UTC sin zona
+        inicio, fin = (
+            d.astimezone(timezone.utc).replace(tzinfo=None) if d else None
+            for d in (inicio, fin)
+        )
+
+    def rango(columna):
+        return [
+            c
+            for c in (
+                columna >= inicio if inicio else None,
+                columna < fin if fin else None,
+            )
+            if c is not None
+        ]
+
+    filtros = [Evidencia.activo.is_(True), *rango(Evidencia.fecha_registro)]
+    filtros_archivo = [
+        Evidencia.activo.is_(True),
+        ArchivoEvidencia.activo.is_(True),
+        *rango(ArchivoEvidencia.fecha_carga),
+    ]
     if id_caso:
         filtros.append(Evidencia.id_caso == id_caso)
-    if desde:
-        filtros.append(
-            Evidencia.fecha_registro >= datetime.combine(desde, datetime.min.time())
-        )
-    if hasta:
-        filtros.append(
-            Evidencia.fecha_registro
-            < datetime.combine(hasta + timedelta(days=1), datetime.min.time())
-        )
+        filtros_archivo.append(Evidencia.id_caso == id_caso)
 
     total = db.query(func.count(Evidencia.id_evidencia)).filter(*filtros).scalar()
     por_tipo = (
@@ -139,7 +168,7 @@ def estadisticas_evidencia(
             ArchivoEvidencia.id_usuario_carga, func.count(ArchivoEvidencia.id_archivo)
         )
         .join(Evidencia)
-        .filter(*filtros, ArchivoEvidencia.activo.is_(True))
+        .filter(*filtros_archivo)
         .group_by(ArchivoEvidencia.id_usuario_carga)
         .all()
     )
@@ -150,10 +179,15 @@ def estadisticas_evidencia(
             func.sum(ArchivoEvidencia.tamano_bytes),
         )
         .join(Evidencia)
-        .filter(*filtros, ArchivoEvidencia.activo.is_(True))
+        .filter(*filtros_archivo)
         .group_by(ArchivoEvidencia.tipo_mime)
         .order_by(func.count(ArchivoEvidencia.id_archivo).desc())
         .all()
+    )
+    usuarios = sorted(
+        set(capturas) | set(con_archivo),
+        key=lambda u: (capturas.get(u, 0), con_archivo.get(u, 0)),
+        reverse=True,
     )
     return ok(
         {
@@ -167,12 +201,10 @@ def estadisticas_evidencia(
                 {
                     "id_capturista": id_usuario,
                     "nombre": f"Capturista #{id_usuario}",
-                    "capturas": cantidad,
+                    "capturas": capturas.get(id_usuario, 0),
                     "archivos_sha256": con_archivo.get(id_usuario, 0),
                 }
-                for id_usuario, cantidad in sorted(
-                    capturas.items(), key=lambda par: par[1], reverse=True
-                )
+                for id_usuario in usuarios
             ],
         },
         "Estadísticas de evidencias obtenidas correctamente",
