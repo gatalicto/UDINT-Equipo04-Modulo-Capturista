@@ -1,0 +1,329 @@
+"""RF-04.02, RF-04.03, RF-04.05 y RF-04.07: captura, consulta, cambios con
+cadena de custodia y búsqueda de evidencia dentro de un caso."""
+
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import String, cast, func, or_
+from sqlalchemy.orm import Session
+
+from app.capturista.database import get_db
+from app.capturista.models import (
+    Etiqueta,
+    Evidencia,
+    MovimientoCustodia,
+    RelacionEvidencia,
+    TipoEntidad,
+)
+from app.capturista.respuestas import RutaCapturista, ok
+from app.capturista.schemas import EvidenciaActualizar, EvidenciaCrear, Motivo
+from app.capturista.seguridad import (
+    UsuarioActual,
+    obtener_usuario_actual,
+    verificar_escritura,
+    verificar_lectura,
+)
+from app.capturista.services import plantillas
+from app.capturista.services.custodia import (
+    diferencias,
+    foto_evidencia,
+    registrar_bitacora,
+    registrar_movimiento,
+)
+from app.capturista.services.serializacion import (
+    evidencia_detalle,
+    evidencia_resumen,
+    movimiento_a_dict,
+)
+from app.capturista.services.validacion import limpiar_texto, validar_atributos
+
+router = APIRouter(
+    prefix="/api/v1/capturista",
+    tags=["Capturista: evidencia"],
+    route_class=RutaCapturista,
+)
+
+TOLERANCIA_FUTURO = timedelta(minutes=5)
+
+
+def obtener_evidencia(db: Session, id_evidencia: int) -> Evidencia:
+    evidencia = db.get(Evidencia, id_evidencia)
+    if not evidencia:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Evidencia no encontrada")
+    return evidencia
+
+
+def _fecha_valida(fecha: datetime) -> datetime:
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    if fecha > datetime.now(timezone.utc) + TOLERANCIA_FUTURO:
+        raise HTTPException(422, "La fecha de obtención no puede estar en el futuro")
+    return fecha
+
+
+def _tipo(db: Session, id_tipo: Optional[int], clave: Optional[str]) -> TipoEntidad:
+    consulta = db.query(TipoEntidad).filter(TipoEntidad.activo.is_(True))
+    if id_tipo is not None:
+        tipo = consulta.filter(TipoEntidad.id_tipo_entidad == id_tipo).first()
+    else:
+        tipo = consulta.filter(TipoEntidad.clave == (clave or "").upper()).first()
+    if not tipo:
+        raise HTTPException(422, "Tipo de entidad no válido")
+    return tipo
+
+
+def relaciones_activas(db: Session, id_evidencia: int) -> list[RelacionEvidencia]:
+    return (
+        db.query(RelacionEvidencia)
+        .filter(
+            RelacionEvidencia.activo.is_(True),
+            or_(
+                RelacionEvidencia.id_evidencia_origen == id_evidencia,
+                RelacionEvidencia.id_evidencia_destino == id_evidencia,
+            ),
+        )
+        .order_by(RelacionEvidencia.fecha_registro)
+        .all()
+    )
+
+
+@router.get("/casos/{id_caso}/evidencias")
+def buscar_evidencias(
+    id_caso: int,
+    q: Optional[str] = Query(None, max_length=200, description="Texto libre"),
+    tipo: Optional[str] = Query(None, description="Clave del tipo, p. ej. CORREO"),
+    etiqueta: Optional[str] = Query(None, max_length=40),
+    id_capturista: Optional[int] = None,
+    desde: Optional[date] = Query(None, description="Fecha de obtención inicial"),
+    hasta: Optional[date] = Query(None, description="Fecha de obtención final"),
+    con_archivo: Optional[bool] = None,
+    incluir_bajas: bool = False,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """RF-04.07: buscar y filtrar la evidencia de un caso."""
+    verificar_lectura(db, usuario, id_caso)
+    consulta = db.query(Evidencia).filter(Evidencia.id_caso == id_caso)
+    if not incluir_bajas:
+        consulta = consulta.filter(Evidencia.activo.is_(True))
+    if tipo:
+        consulta = consulta.join(TipoEntidad).filter(TipoEntidad.clave == tipo.upper())
+    if etiqueta:
+        consulta = consulta.filter(
+            Evidencia.etiquetas.any(Etiqueta.nombre == etiqueta.strip().lower())
+        )
+    if id_capturista:
+        consulta = consulta.filter(Evidencia.id_capturista == id_capturista)
+    if desde:
+        consulta = consulta.filter(
+            Evidencia.fecha_obtencion >= datetime.combine(desde, datetime.min.time())
+        )
+    if hasta:
+        consulta = consulta.filter(
+            Evidencia.fecha_obtencion
+            < datetime.combine(hasta + timedelta(days=1), datetime.min.time())
+        )
+    if con_archivo is not None:
+        tiene = Evidencia.archivos.any()
+        consulta = consulta.filter(tiene if con_archivo else ~tiene)
+    if q and q.strip():
+        patron = q.strip().lower()
+        consulta = consulta.filter(
+            or_(
+                *[
+                    func.lower(columna).contains(patron, autoescape=True)
+                    for columna in (
+                        Evidencia.valor_principal,
+                        Evidencia.fuente,
+                        Evidencia.herramienta,
+                        Evidencia.notas,
+                        cast(Evidencia.atributos, String),
+                    )
+                ]
+            )
+        )
+
+    total = consulta.count()
+    filas = (
+        consulta.order_by(
+            Evidencia.fecha_registro.desc(), Evidencia.id_evidencia.desc()
+        )
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+    return ok(
+        {
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "items": [evidencia_resumen(e) for e in filas],
+        },
+        f"{total} evidencia(s) encontrada(s)",
+    )
+
+
+@router.post("/casos/{id_caso}/evidencias", status_code=status.HTTP_201_CREATED)
+def registrar_evidencia(
+    id_caso: int,
+    payload: EvidenciaCrear,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """RF-04.02 y RF-04.03: alta de un dato con fuente, herramienta, fecha de
+    obtención y capturista (el capturista es siempre el usuario de la sesión)."""
+    verificar_escritura(db, usuario, id_caso)
+    tipo = _tipo(db, payload.id_tipo_entidad, payload.clave_tipo)
+    atributos, principal = validar_atributos(
+        plantillas.definicion_campos(tipo), payload.atributos
+    )
+    evidencia = Evidencia(
+        id_caso=id_caso,
+        id_tipo_entidad=tipo.id_tipo_entidad,
+        valor_principal=principal,
+        atributos=atributos,
+        fuente=limpiar_texto(payload.fuente, 300),
+        herramienta=limpiar_texto(payload.herramienta, 150),
+        fecha_obtencion=_fecha_valida(payload.fecha_obtencion),
+        id_capturista=usuario.id_usuario,
+        notas=limpiar_texto(payload.notas, 5000) or None,
+        version=1,
+        activo=True,
+    )
+    db.add(evidencia)
+    db.flush()
+    db.refresh(evidencia)
+    registrar_movimiento(
+        db,
+        evidencia,
+        "ALTA",
+        usuario,
+        nuevos=foto_evidencia(evidencia),
+        accion_bitacora="CREAR_EVIDENCIA",
+    )
+    db.commit()
+    db.refresh(evidencia)
+    return ok(evidencia_detalle(evidencia, []), "Evidencia registrada")
+
+
+@router.get("/evidencias/{id_evidencia}")
+def consultar_evidencia(
+    id_evidencia: int,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_lectura(db, usuario, evidencia.id_caso)
+    registrar_bitacora(
+        db,
+        usuario,
+        "CONSULTAR_EVIDENCIA",
+        "evidencias",
+        id_evidencia,
+        evidencia.id_caso,
+    )
+    db.commit()
+    return ok(evidencia_detalle(evidencia, relaciones_activas(db, id_evidencia)))
+
+
+@router.put("/evidencias/{id_evidencia}")
+def modificar_evidencia(
+    id_evidencia: int,
+    payload: EvidenciaActualizar,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """Cambio con motivo obligatorio; guarda el antes y el después (RF-04.05)."""
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    if not evidencia.activo:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La evidencia está dada de baja")
+
+    antes = foto_evidencia(evidencia)
+    if payload.atributos is not None:
+        evidencia.atributos, evidencia.valor_principal = validar_atributos(
+            plantillas.definicion_campos(evidencia.tipo), payload.atributos
+        )
+    if payload.fuente is not None:
+        evidencia.fuente = limpiar_texto(payload.fuente, 300)
+    if payload.herramienta is not None:
+        evidencia.herramienta = limpiar_texto(payload.herramienta, 150)
+    if payload.fecha_obtencion is not None:
+        evidencia.fecha_obtencion = _fecha_valida(payload.fecha_obtencion)
+    if payload.notas is not None:
+        evidencia.notas = limpiar_texto(payload.notas, 5000) or None
+
+    anteriores, nuevos = diferencias(antes, foto_evidencia(evidencia))
+    if not nuevos:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No hay cambios que guardar")
+    evidencia.version += 1
+    registrar_movimiento(
+        db,
+        evidencia,
+        "MODIFICACION",
+        usuario,
+        anteriores,
+        nuevos,
+        limpiar_texto(payload.motivo),
+        "MODIFICAR_EVIDENCIA",
+    )
+    db.commit()
+    db.refresh(evidencia)
+    return ok(
+        evidencia_detalle(evidencia, relaciones_activas(db, id_evidencia)),
+        "Evidencia actualizada",
+    )
+
+
+@router.patch("/evidencias/{id_evidencia}/baja")
+def dar_de_baja_evidencia(
+    id_evidencia: int,
+    payload: Motivo,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """Baja lógica: la evidencia y su historial se conservan (sin borrado físico)."""
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_escritura(db, usuario, evidencia.id_caso)
+    if not evidencia.activo:
+        raise HTTPException(status.HTTP_409_CONFLICT, "La evidencia ya estaba de baja")
+    evidencia.activo = False
+    evidencia.version += 1
+    registrar_movimiento(
+        db,
+        evidencia,
+        "BAJA_LOGICA",
+        usuario,
+        {"activo": True},
+        {"activo": False},
+        limpiar_texto(payload.motivo),
+        "BAJA_EVIDENCIA",
+    )
+    db.commit()
+    return ok({"id_evidencia": id_evidencia, "activo": False}, "Evidencia dada de baja")
+
+
+@router.get("/evidencias/{id_evidencia}/custodia")
+def consultar_cadena_custodia(
+    id_evidencia: int,
+    db: Session = Depends(get_db),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
+):
+    """Historial completo de altas y cambios de la evidencia (RF-04.05)."""
+    evidencia = obtener_evidencia(db, id_evidencia)
+    verificar_lectura(db, usuario, evidencia.id_caso)
+    movimientos = (
+        db.query(MovimientoCustodia)
+        .filter(MovimientoCustodia.id_evidencia == id_evidencia)
+        .order_by(MovimientoCustodia.id_movimiento)
+        .all()
+    )
+    registrar_bitacora(
+        db, usuario, "CONSULTAR_CUSTODIA", "evidencias", id_evidencia, evidencia.id_caso
+    )
+    db.commit()
+    return ok([movimiento_a_dict(m) for m in movimientos])
