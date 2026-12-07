@@ -127,6 +127,8 @@ def consultar_listado_e5(auth_header: Optional[str]) -> list[dict[str, Any]]:
     try:
         with httpx.Client(timeout=_timeout_segundos()) as client:
             resp = client.get(base, headers=_headers_e5(auth_header))
+            if resp.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN):
+                raise HTTPException(resp.status_code, "Equipo 5 rechazó la consulta de plantillas")
             resp.raise_for_status()
             payload = resp.json()
             if isinstance(payload, list):
@@ -218,6 +220,24 @@ def _normalizar_opciones(opciones_raw: Any) -> list[dict[str, str]]:
     return normalizadas
 
 
+def _version_valida(valor: Any) -> Optional[int]:
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor if valor >= 1 else None
+    if isinstance(valor, str) and valor.strip().isdigit():
+        n = int(valor.strip())
+        return n if n >= 1 else None
+    return None
+
+
+def plantilla_e5_completa(norm: dict[str, Any]) -> bool:
+    """True si E5 envió id, versión válida y tipo: lo necesario para demostrar coincidencia."""
+    return bool(
+        norm.get("id_explicito") and norm.get("clave_tipo_explicita") and norm.get("version")
+    )
+
+
 def homologar_campo(campo: dict[str, Any]) -> dict[str, Any]:
     """opciones -> valores canónicos (str); opciones_detalle -> [{valor, etiqueta}]."""
     c = dict(campo)
@@ -271,7 +291,9 @@ def normalizar_plantilla_e5(
         if not nombre:
             continue
 
-        tipo_raw = str(campo.get("tipo") or campo.get("type") or "texto").strip().lower()
+        tipo_raw = str(
+            campo.get("tipo_dato") or campo.get("tipo") or campo.get("type") or "texto"
+        ).strip().lower()
         tipo_v03 = EQUIVALENCIAS_TIPOS_DATO.get(tipo_raw, "texto")
 
         requerido = bool(
@@ -313,25 +335,15 @@ def normalizar_plantilla_e5(
         candidato = next((c for c in campos_norm if c.get("requerido")), campos_norm[0])
         candidato["principal"] = True
 
-    pid = str(
-        plantilla_e5.get("id")
-        or plantilla_e5.get("codigo")
-        or (clave_tipo_fallback or "").lower()
-    ).strip()
+    pid_raw = plantilla_e5.get("id") if plantilla_e5.get("id") is not None else plantilla_e5.get("codigo")
+    id_explicito = pid_raw is not None and bool(str(pid_raw).strip())
+    pid = str(pid_raw).strip() if id_explicito else (clave_tipo_fallback or "").lower()
 
-    clave_tipo = str(
-        plantilla_e5.get("clave_tipo")
-        or plantilla_e5.get("tipo_entidad")
-        or clave_tipo_fallback
-        or pid
-    ).strip().upper()
+    clave_raw = plantilla_e5.get("clave_tipo") or plantilla_e5.get("tipo_entidad")
+    clave_explicita = bool(clave_raw and str(clave_raw).strip())
+    clave_tipo = str(clave_raw or clave_tipo_fallback or pid).strip().upper()
 
-    try:
-        version = int(plantilla_e5.get("version", 1))
-        if version < 1:
-            version = 1
-    except (TypeError, ValueError):
-        version = 1
+    version = _version_valida(plantilla_e5.get("version"))
 
     return {
         "id": pid,
@@ -339,9 +351,11 @@ def normalizar_plantilla_e5(
         "nombre": str(
             plantilla_e5.get("nombre") or plantilla_e5.get("titulo") or pid
         ).strip(),
-        "version": version,
+        "version": version,  # None si E5 no la envió o es inválida (nunca se asume 1)
         "origen": "EQUIPO_5",
         "campos": campos_norm,
+        "id_explicito": id_explicito,
+        "clave_tipo_explicita": clave_explicita,
     }
 
 
@@ -379,6 +393,8 @@ def construir_catalogo_tipos(
         detalle = consultar_detalle_e5(pid, auth_header, version=None)
         if detalle:
             norm = normalizar_plantilla_e5(detalle)
+            if not norm["version"] or not norm["id_explicito"]:
+                continue
             remotas_por_clave[norm["clave_tipo"]] = norm
             remotas_por_clave[pid.upper()] = norm
 
@@ -397,6 +413,11 @@ def construir_catalogo_tipos(
                     "origen_plantilla": "EQUIPO_5",
                     "plantilla_id": remota["id"],
                     "version_plantilla": remota["version"],
+                    "referencia_plantilla": {
+                        "origen": "EQUIPO_5",
+                        "id": remota["id"],
+                        "version": remota["version"],
+                    },
                 }
             )
         else:
@@ -409,8 +430,9 @@ def construir_catalogo_tipos(
                     "requiere_archivo": t.requiere_archivo,
                     "campos": homologar_campos(list(t.atributos or [])),
                     "origen_plantilla": "CATALOGO_LOCAL",
-                    "plantilla_id": t.clave.lower(),
-                    "version_plantilla": 1,
+                    "plantilla_id": None,
+                    "version_plantilla": None,
+                    "referencia_plantilla": {"origen": "CATALOGO_LOCAL"},
                 }
             )
     return resultado
@@ -455,6 +477,12 @@ def resolver_plantilla_creacion(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         norm = normalizar_plantilla_e5(vigente, clave_tipo_fallback=tipo.clave)
+        if not plantilla_e5_completa(norm):
+            raise _conflicto(
+                "PLANTILLA_NO_DISPONIBLE",
+                f"Equipo 5 devolvió la plantilla '{pid}' sin id, versión o tipo válidos; alta bloqueada.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         if norm["id"] != pid:
             raise _conflicto(
                 "PLANTILLA_VERSION_CONFLICTO",
@@ -480,7 +508,7 @@ def resolver_plantilla_creacion(
         detalle = consultar_detalle_e5(candidato, auth_header, version=None)
         if detalle:
             norm = normalizar_plantilla_e5(detalle, clave_tipo_fallback=tipo.clave)
-            if norm["campos"]:
+            if norm["campos"] and norm["version"] and norm["id_explicito"]:
                 return norm
 
     return _plantilla_local(tipo)
@@ -513,14 +541,17 @@ def resolver_plantilla_edicion(
                 "La edición está bloqueada para evitar pérdida de información."
             )
 
-        for campo_ref, esperado in (("id", pid), ("version", version)):
-            recibido = detalle_hist.get(campo_ref)
-            if recibido is not None and str(recibido) != str(esperado):
-                raise ErrorPlantillaHistorica(
-                    f"E5 devolvió {campo_ref}={recibido} y se esperaba {esperado}; edición bloqueada."
-                )
         norm = normalizar_plantilla_e5(detalle_hist, clave_tipo_fallback=tipo.clave)
-        norm["id"], norm["version"] = pid, version
+        if not plantilla_e5_completa(norm):
+            raise ErrorPlantillaHistorica(
+                f"E5 no devolvió id, versión y tipo válidos de la plantilla '{pid}' v{version}; "
+                "edición bloqueada."
+            )
+        if norm["id"] != pid or norm["version"] != version:
+            raise ErrorPlantillaHistorica(
+                f"E5 devolvió {norm['id']} v{norm['version']} y se esperaba {pid} v{version}; "
+                "edición bloqueada."
+            )
         if norm["clave_tipo"] != tipo.clave.upper():
             raise ErrorPlantillaHistorica(
                 f"La plantilla histórica '{pid}' no corresponde al tipo {tipo.clave}."
@@ -559,9 +590,12 @@ def extraer_referencia_plantilla(atributos: Optional[dict[str, Any]]) -> Optiona
 def inyectar_metadatos_plantilla(
     atributos_validados: dict[str, Any],
     plantilla_resuelta: dict[str, Any],
+    marcar_local: bool = True,
 ) -> dict[str, Any]:
     """Persiste _plantilla en JSONB cuando la evidencia usa plantilla de EQUIPO_5."""
     resultado = sanitizar_atributos_cliente(atributos_validados)
+    if marcar_local and plantilla_resuelta.get("origen") == "CATALOGO_LOCAL":
+        resultado[CLAVE_META_PLANTILLA] = {"origen": "CATALOGO_LOCAL"}
     if plantilla_resuelta.get("origen") == "EQUIPO_5":
         resultado[CLAVE_META_PLANTILLA] = {
             "origen": "EQUIPO_5",

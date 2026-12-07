@@ -53,10 +53,13 @@ def relacion_a_dict(r: RelacionEvidencia, id_evidencia: int) -> dict:
 
 
 def _referencia_plantilla_evidencia(e: Evidencia) -> dict:
+    """EQUIPO_5 {origen,id,version} | CATALOGO_LOCAL {origen} | SIN_REFERENCIA (histórica)."""
     meta = extraer_referencia_plantilla(e.atributos)
-    if meta:
-        return meta
-    return {"origen": "CATALOGO_LOCAL"}
+    if meta and meta.get("origen") == "CATALOGO_LOCAL":
+        return {"origen": "CATALOGO_LOCAL"}
+    if meta and meta.get("origen") == "EQUIPO_5":
+        return {k: meta.get(k) for k in ("origen", "id", "version")}
+    return {"origen": "SIN_REFERENCIA"}
 
 
 def evidencia_resumen(e: Evidencia) -> dict:
@@ -110,8 +113,8 @@ def evidencia_detalle(
         definicion_plantilla = definicion_plantilla_objeto(
             {
                 "origen": "CATALOGO_LOCAL",
-                "id": e.tipo.clave.lower(),
-                "version": 1,
+                "id": None,
+                "version": None,
                 "clave_tipo": e.tipo.clave,
                 "campos": list(e.tipo.atributos or []),
             }
