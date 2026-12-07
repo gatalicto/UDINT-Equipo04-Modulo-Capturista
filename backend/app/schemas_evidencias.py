@@ -1,102 +1,75 @@
-"""
-Esquemas Pydantic para Evidencias y Adaptador de Plantillas (Equipo 5)
-Módulo Capturista - UDINT Equipo 04
-"""
+"""Esquemas de entrada de la API de evidencia (contrato OpenAPI Eq 4 v1.1.0)."""
 
-from __future__ import annotations
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, Optional
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class CampoPlantillaV03(BaseModel):
-    nombre: str
-    etiqueta: Optional[str] = None
-    tipo: str = "string"
-    requerido: bool = False
-    opciones: Optional[List[Any]] = None
-    valor_defecto: Optional[Any] = None
-
-
-class PlantillaCatalogoItem(BaseModel):
-    catalogo_version: str = "0.3"
-    origen: str = "equipo5"
-    plantilla_id: str
-    version: str
-    nombre: str
-    descripcion: Optional[str] = ""
-    tipo_entidad_clave: Optional[str] = None
-    activa: bool = True
-    campos: List[CampoPlantillaV03] = Field(default_factory=list)
+CLAVES_TIPO = Literal[
+    "PERSONA", "ALIAS", "CORREO", "TELEFONO", "DOMINIO", "IP",
+    "PERFIL_RED_SOCIAL", "UBICACION", "ORGANIZACION", "VEHICULO",
+    "IMAGEN", "DOCUMENTO",
+]  # fmt: skip
+COLORES = Literal["cyan", "emerald", "amber", "rose", "violet", "sky", "slate"]
 
 
-class PlantillaMetadata(BaseModel):
-    plantilla_id: str
-    version: str
-    nombre: str
-    origen: str = "equipo5"
-    catalogo_version: str = "0.3"
-    validado_en: Optional[str] = None
-    ultima_validacion_historica: Optional[str] = None
-    snapshot_campos: List[Dict[str, Any]] = Field(default_factory=list)
+def _no_futura(valor: Optional[datetime]) -> Optional[datetime]:
+    if valor and valor > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise ValueError("La fecha de obtención no puede estar en el futuro")
+    return valor
 
 
-class EvidenciaCrear(BaseModel):
-    id_caso: int = Field(..., gt=0, description="Identificador del caso al que pertenece la evidencia")
-    tipo_entidad_id: int = Field(..., gt=0, description="ID del TipoEntidad en catálogo local")
-    titulo: Optional[str] = Field(None, max_length=255)
-    descripcion: Optional[str] = None
-    ubicacion_hallazgo: Optional[str] = Field(None, max_length=255)
-    plantilla_id: Optional[str] = Field(
-        None,
-        description="ID opcional de plantilla externa (Equipo 5) para validar y estructurar atributos",
-    )
-    atributos: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Atributos dinámicos en JSONB; el adaptador agrega `_plantilla` si aplica",
-    )
+class _Entrada(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
-class EvidenciaActualizar(BaseModel):
-    titulo: Optional[str] = Field(None, max_length=255)
-    descripcion: Optional[str] = None
-    ubicacion_hallazgo: Optional[str] = Field(None, max_length=255)
-    plantilla_id: Optional[str] = Field(
-        None,
-        description="Debe coincidir con la plantilla histórica si la evidencia ya posee `_plantilla`",
-    )
-    atributos: Optional[Dict[str, Any]] = Field(
-        None,
-        description="Atributos JSONB a actualizar bajo validación histórica no destructiva",
-    )
-    motivo_modificacion: Optional[str] = Field(
-        None,
-        max_length=500,
-        description="Justificación operativa para el registro en cadena de custodia",
-    )
+class EvidenciaCrear(_Entrada):
+    id_tipo_entidad: Optional[int] = Field(None, gt=0)
+    clave_tipo: Optional[CLAVES_TIPO] = None
+    plantilla_id: Optional[str] = Field(None, min_length=1, max_length=100)
+    atributos: dict[str, Any]
+    fuente: str = Field(..., min_length=3, max_length=300)
+    herramienta: str = Field(..., min_length=2, max_length=150)
+    fecha_obtencion: AwareDatetime
+    notas: Optional[str] = Field(None, max_length=5000)
+
+    _fecha = field_validator("fecha_obtencion")(_no_futura)
+
+    @model_validator(mode="after")
+    def _tipo(self):
+        if self.id_tipo_entidad is None and self.clave_tipo is None:
+            raise ValueError("Indique id_tipo_entidad o clave_tipo")
+        return self
 
 
-class EvidenciaRespuesta(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class EvidenciaActualizar(_Entrada):
+    motivo: str = Field(..., min_length=5, max_length=500)
+    atributos: Optional[dict[str, Any]] = None
+    fuente: Optional[str] = Field(None, min_length=3, max_length=300)
+    herramienta: Optional[str] = Field(None, min_length=2, max_length=150)
+    fecha_obtencion: Optional[AwareDatetime] = None
+    notas: Optional[str] = Field(None, max_length=5000)
 
-    id: int
-    id_caso: int
-    tipo_entidad_id: Optional[int] = None
-    titulo: Optional[str] = None
-    descripcion: Optional[str] = None
-    ubicacion_hallazgo: Optional[str] = None
-    atributos: Dict[str, Any] = Field(default_factory=dict)
-    fecha_registro: Optional[datetime] = None
+    _fecha = field_validator("fecha_obtencion")(_no_futura)
 
 
-class MovimientoCustodiaRespuesta(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class Motivo(_Entrada):
+    motivo: str = Field(..., min_length=5, max_length=500)
 
-    id: int
-    evidencia_id: Optional[int] = None
-    tipo_movimiento: Optional[str] = None
-    observaciones: Optional[str] = None
-    usuario_id: Optional[Any] = None
-    fecha_movimiento: Optional[datetime] = None
+
+class RelacionCrear(_Entrada):
+    id_evidencia_destino: int = Field(..., gt=0)
+    tipo_relacion: str = Field(..., min_length=3, max_length=50)
+    descripcion: Optional[str] = Field(None, max_length=1000)
+
+
+class EtiquetaAsignar(_Entrada):
+    nombre: str = Field(..., min_length=2, max_length=40)
+    color: COLORES = "cyan"
