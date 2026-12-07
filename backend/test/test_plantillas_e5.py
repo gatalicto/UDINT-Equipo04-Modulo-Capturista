@@ -125,6 +125,7 @@ def test_edicion_historica_usa_version_exacta_y_bloquea_si_no_existe():
 
     plantilla_v1 = {
         "id": "telefono",
+        "clave_tipo": "TELEFONO",
         "version": 1,
         "campos": [
             {"nombre": "numero", "tipo": "telefono", "requerido": True, "principal": True},
@@ -229,3 +230,99 @@ def test_e5_401_403_no_se_oculta():
         with pytest.raises(HTTPException) as exc:
             pl.consultar_detalle_e5("telefono", "Bearer x")
     assert exc.value.status_code == 403
+
+
+def test_historica_sin_id_version_o_tipo_se_bloquea():
+    tipo = _tipo_telefono_local()
+    attrs = {"_plantilla": {"origen": "EQUIPO_5", "id": "telefono", "version": 1}}
+    for quitar in ("id", "version", "clave_tipo"):
+        det = _e5(1)
+        det.pop(quitar)
+        with patch("app.services.plantillas.consultar_detalle_e5", return_value=det):
+            with pytest.raises(ErrorPlantillaHistorica):
+                resolver_plantilla_edicion(tipo, attrs, None)
+    det = dict(_e5(1), version="abc")
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=det):
+        with pytest.raises(ErrorPlantillaHistorica):
+            resolver_plantilla_edicion(tipo, attrs, None)
+
+
+def test_alta_bloqueada_si_e5_no_envia_version():
+    tipo = _tipo_telefono_local()
+    det = _e5(1)
+    det.pop("version")
+    ref = {"origen": "EQUIPO_5", "id": "telefono", "version": 1}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=det):
+        with pytest.raises(HTTPException) as exc:
+            resolver_plantilla_creacion(tipo, None, referencia=ref)
+    assert exc.value.status_code == 503
+    assert exc.value.detail["codigo"] == "PLANTILLA_NO_DISPONIBLE"
+    assert normalizar_plantilla_e5(det)["version"] is None
+
+
+def test_tipo_dato_y_catalogo_sin_ids_ficticios():
+    det = {"id": "p", "version": 1, "campos": [{"nombre": "n", "tipo_dato": "integer"}]}
+    assert normalizar_plantilla_e5(det)["campos"][0]["tipo"] == "numero"
+    with patch("app.services.plantillas.consultar_listado_e5", return_value=[]):
+        cat = construir_catalogo_tipos([_tipo_telefono_local()], None)
+    assert cat[0]["referencia_plantilla"] == {"origen": "CATALOGO_LOCAL"}
+    assert cat[0]["plantilla_id"] is None and cat[0]["version_plantilla"] is None
+
+
+def _resp(codigo):
+    class R:
+        status_code = codigo
+
+        def json(self):
+            return []
+
+        def raise_for_status(self):
+            if codigo >= 500:
+                import httpx
+
+                raise httpx.HTTPError("caído")
+
+    return R()
+
+
+def _cliente(resp):
+    class C:
+        def __init__(self, *a, **k): ...
+        def __enter__(self): return self
+        def __exit__(self, *a): ...
+        def get(self, *a, **k): return resp
+
+    return C
+
+
+@pytest.mark.parametrize("codigo", [401, 403])
+def test_listado_propaga_401_403_y_503_es_indisponibilidad(codigo):
+    import httpx
+    from app.services import plantillas as pl
+
+    with patch.object(pl, "_base_url_plantillas", return_value="http://e5/plantillas"):
+        with patch.object(httpx, "Client", _cliente(_resp(codigo))):
+            with pytest.raises(HTTPException) as exc:
+                pl.consultar_listado_e5("Bearer x")
+        assert exc.value.status_code == codigo
+        with patch.object(httpx, "Client", _cliente(_resp(503))):
+            assert pl.consultar_listado_e5("Bearer x") == []
+
+
+def test_solo_lectura_e_historicos_en_edicion():
+    from app.routers.evidencias import _atributos_edicion
+
+    tipo = SimpleNamespace(clave="X")
+    campos = [
+        {"nombre": "a", "tipo": "texto", "principal": True, "requerido": True},
+        {"nombre": "ro", "tipo": "texto", "solo_lectura": True},
+        {"nombre": "oc", "tipo": "texto", "oculto": True},
+    ]
+    actuales = {"a": " Viejo ", "ro": "fijo", "oc": "secreto", "viejo": 1, "_plantilla": {"origen": "CATALOGO_LOCAL"}}
+    limpios, principal = _atributos_edicion(tipo, actuales, {"a": " Viejo ", "ro": "fijo"}, campos)
+    assert limpios == {"a": " Viejo ", "ro": "fijo", "oc": "secreto", "viejo": 1}  # sin re-normalizar
+    with pytest.raises(HTTPException) as exc:
+        _atributos_edicion(tipo, actuales, {"a": "Nuevo", "ro": "otro"}, campos)
+    assert exc.value.status_code == 422
+    with pytest.raises(HTTPException):
+        _atributos_edicion(tipo, actuales, {"a": "Nuevo", "viejo": 2}, campos)

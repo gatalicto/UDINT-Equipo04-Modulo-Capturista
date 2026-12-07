@@ -92,6 +92,7 @@ def e(tmp_path, monkeypatch):
         h_admin = _token(admin, "ADMINISTRADOR")
         h_consultor = _token(ajeno, "CONSULTOR")
         carpeta = tmp_path
+        bd = engine
         id_cap = cap
 
         def crear_clave(self, clave):
@@ -356,3 +357,32 @@ def test_relaciones_de_companero_usan_mis_interfaces(e):
     ]
     det = e.api.get(f"{B}/evidencias/{a}", headers=e.h_cap).json()["data"]
     assert det["relaciones"][0]["direccion"] == "SALIENTE"
+
+
+def test_atributos_historicos_y_referencias(e):
+    # CATALOGO_LOCAL no admite id ni version de E5
+    r = e.correo(referencia_plantilla={"origen": "CATALOGO_LOCAL", "id": "correo", "version": 1})
+    assert r.status_code == 422
+    ev = e.correo().json()["data"]["id_evidencia"]
+    ruta = f"{B}/evidencias/{ev}"
+    with e.bd.begin() as con:  # evidencia histórica: sin _plantilla y con un atributo ajeno a la plantilla
+        con.execute(
+            text(
+                "UPDATE evidencias SET atributos = (atributos - '_plantilla')"
+                " || '{\"legacy\": \"x\"}'::jsonb WHERE id_evidencia = :i"
+            ),
+            {"i": ev},
+        )
+    det = e.api.get(ruta, headers=e.h_cap).json()["data"]
+    assert det["referencia_plantilla"] == {"origen": "SIN_REFERENCIA"}
+
+    def put(atr):
+        return e.api.put(ruta, json={"motivo": "Prueba atributos", "atributos": atr}, headers=e.h_cap)
+
+    assert put({"correo": "nuevo@ficticio.example", "legacy": "y"}).status_code == 422
+    assert put({"correo": "nuevo@ficticio.example", "inventado": 1}).status_code == 422
+    assert put({"correo": "nuevo@ficticio.example"}).status_code == 200  # legacy se conserva
+    det = e.api.get(ruta, headers=e.h_admin).json()["data"]
+    assert det["atributos"]["legacy"] == "x"
+    assert det["referencia_plantilla"] == {"origen": "SIN_REFERENCIA"}
+    assert put({"correo": "nuevo@ficticio.example", "legacy": "x"}).status_code == 400  # sin cambios
