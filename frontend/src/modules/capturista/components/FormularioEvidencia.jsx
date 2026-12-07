@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Plus, Trash2, Upload } from 'lucide-react'
-import { api } from '../api/cliente.js'
+import { MAX_MB_ARCHIVO, api } from '../api/cliente.js'
 import { isoDesdeLocal, localAhora, localDesdeIso } from '../lib/formato.js'
 import { TIPOS_MONO, estiloTipo } from '../lib/tipos.js'
 import { Boton, MensajeError, Modal, claseEtiquetaCampo, claseInput, useAviso } from './ui.jsx'
@@ -13,8 +13,16 @@ const INPUT_POR_TIPO = {
   numero: 'number',
 }
 
+function normalizarOpcion(opt) {
+  if (opt && typeof opt === 'object') {
+    const val = opt.valor ?? opt.value ?? ''
+    const etq = opt.etiqueta ?? opt.label ?? String(val)
+    return { valor: String(val), etiqueta: String(etq) }
+  }
+  return { valor: String(opt), etiqueta: String(opt) }
+}
+
 function construirValoresIniciales(campos = [], atributosExistentes = null, editando = false) {
-  // Partir de una copia íntegra en edición para no descartar atributos previos ni _plantilla
   const base =
     editando && atributosExistentes && typeof atributosExistentes === 'object'
       ? { ...atributosExistentes }
@@ -31,14 +39,12 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
       if (Array.isArray(val)) {
         base[campo.nombre] = val.length > 0 ? [...val] : ['']
       } else if (val !== undefined && val !== null && val !== '') {
-        // Preservar valor escalar histórico sin vaciarlo a []
         base[campo.nombre] = [val]
       } else {
         base[campo.nombre] = ['']
       }
     } else if (campo.tipo === 'booleano') {
       if (editando) {
-        // No convertir booleanos históricos ausentes en false automáticamente
         base[campo.nombre] = typeof val === 'boolean' ? val : undefined
       } else {
         base[campo.nombre] = false
@@ -52,6 +58,7 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
 }
 
 function InputSimple({ campo, valor, onChange, mono, editando, id }) {
+  const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
   const claseMono =
     mono || ['ip', 'dominio', 'correo', 'telefono'].includes(campo.tipo) ? 'font-mono' : ''
 
@@ -61,6 +68,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
       return (
         <select
           id={id}
+          disabled={soloLectura}
           className={claseInput}
           value={sel}
           onChange={(e) => {
@@ -81,6 +89,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
         <input
           id={id}
           type="checkbox"
+          disabled={soloLectura}
           className="h-4 w-4 rounded border-slate-700 bg-slate-950 accent-cyan-600"
           checked={valor === true}
           onChange={(e) => onChange(e.target.checked)}
@@ -91,25 +100,27 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
   }
 
   if (campo.tipo === 'seleccion') {
-    const opciones = campo.opciones ?? []
-    const actual = valor ?? ''
-    const historicoFueraDeCatalogo = editando && actual !== '' && !opciones.includes(actual)
+    const opciones = (campo.opciones ?? []).map(normalizarOpcion)
+    const actual = valor !== undefined && valor !== null ? String(valor) : ''
+    const historicoFueraDeCatalogo =
+      editando && actual !== '' && !opciones.some((o) => o.valor === actual)
 
     return (
       <select
         id={id}
+        disabled={soloLectura}
         className={claseInput}
         value={actual}
         onChange={(e) => onChange(e.target.value)}
-        required={campo.requerido && !campo.multiple}
+        required={campo.requerido && !campo.multiple && !soloLectura}
       >
         <option value="">Selecciona…</option>
         {historicoFueraDeCatalogo && (
           <option value={actual}>{actual} (valor histórico)</option>
         )}
         {opciones.map((o) => (
-          <option key={o} value={o}>
-            {o}
+          <option key={o.valor} value={o.valor}>
+            {o.etiqueta}
           </option>
         ))}
       </select>
@@ -121,10 +132,11 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
       <textarea
         id={id}
         rows={3}
+        readOnly={soloLectura}
         className={claseInput}
         value={valor ?? ''}
         onChange={(e) => onChange(e.target.value)}
-        required={campo.requerido && !campo.multiple}
+        required={campo.requerido && !campo.multiple && !soloLectura}
       />
     )
   }
@@ -134,28 +146,33 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
       id={id}
       type={INPUT_POR_TIPO[campo.tipo] ?? 'text'}
       step={campo.tipo === 'numero' ? 'any' : undefined}
+      readOnly={soloLectura}
       className={`${claseInput} ${claseMono}`}
       value={valor ?? ''}
       onChange={(e) => onChange(e.target.value)}
-      required={campo.requerido && !campo.multiple}
+      required={campo.requerido && !campo.multiple && !soloLectura}
       placeholder={campo.tipo === 'telefono' ? '+52 444 123 4567' : campo.tipo === 'url' ? 'https://' : ''}
     />
   )
 }
 
 function CampoDinamico({ campo, valor, onChange, mono, editando }) {
+  if (campo.oculto || campo.hidden) return null
+
+  const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
   const id = `campo-${campo.nombre}`
   const etiqueta = (
     <label htmlFor={id} className={claseEtiquetaCampo}>
       {campo.etiqueta || campo.nombre}
-      {campo.requerido && <span className="text-rose-400"> *</span>}
+      {campo.requerido && !soloLectura && <span className="text-rose-400"> *</span>}
+      {soloLectura && <span className="ml-1.5 text-[11px] text-slate-500">(solo lectura)</span>}
     </label>
   )
 
   if (campo.multiple) {
     const lista = Array.isArray(valor) ? valor : ['']
     return (
-      <div className="sm:col-span-2 space-y-2">
+      <div className="space-y-2 sm:col-span-2">
         {etiqueta}
         {lista.map((item, idx) => (
           <div key={idx} className="flex items-center gap-2">
@@ -173,7 +190,7 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
                 }}
               />
             </div>
-            {lista.length > 1 && (
+            {!soloLectura && lista.length > 1 && (
               <button
                 type="button"
                 onClick={() => onChange(lista.filter((_, i) => i !== idx))}
@@ -185,13 +202,15 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
             )}
           </div>
         ))}
-        <button
-          type="button"
-          onClick={() => onChange([...lista, ''])}
-          className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
-        >
-          <Plus className="h-3.5 w-3.5" /> Agregar otro valor
-        </button>
+        {!soloLectura && (
+          <button
+            type="button"
+            onClick={() => onChange([...lista, ''])}
+            className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
+          >
+            <Plus className="h-3.5 w-3.5" /> Agregar otro valor
+          </button>
+        )}
       </div>
     )
   }
@@ -211,6 +230,21 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
   )
 }
 
+function coincidePlantillaExacta(definicion, meta) {
+  if (!definicion || !Array.isArray(definicion.campos)) return false
+  if (!meta) return true
+
+  const idDef = definicion.id_plantilla ?? definicion.id ?? definicion.clave
+  if (meta.id && idDef && String(idDef) !== String(meta.id) && String(definicion.clave) !== String(meta.id)) {
+    return false
+  }
+  if (meta.version !== undefined && meta.version !== null) {
+    if (definicion.version === undefined || definicion.version === null) return false
+    if (Number(definicion.version) !== Number(meta.version)) return false
+  }
+  return true
+}
+
 export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuardado, onCerrar }) {
   const avisar = useAviso()
   const editando = Boolean(evidencia)
@@ -218,7 +252,7 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
 
   const tipoVigente = useMemo(() => tipos.find((t) => t.clave === clave), [tipos, clave])
 
-  // Resolver definición aplicable: vigente en alta, histórica en edición (sin llamada directa a E5)
+  // Verificar identidad y versión exactas de la plantilla histórica en edición
   const { definicionActiva, errorPlantillaHistorica } = useMemo(() => {
     if (!editando) {
       return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '' }
@@ -231,28 +265,36 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
       }
     }
 
+    const metaPlantilla =
+      evidencia?.referencia_plantilla ||
+      evidencia?.atributos?._plantilla ||
+      null
+
     const historica =
       evidencia?.plantilla_historica ||
       evidencia?.definicion_plantilla ||
       null
 
     if (historica && Array.isArray(historica.campos)) {
+      if (!coincidePlantillaExacta(historica, metaPlantilla)) {
+        return {
+          definicionActiva: null,
+          errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada para evitar pérdida de datos.`,
+        }
+      }
       return { definicionActiva: historica, errorPlantillaHistorica: '' }
     }
 
-    const metaPlantilla =
-      evidencia?.referencia_plantilla ||
-      evidencia?.atributos?._plantilla ||
-      null
+    if (metaPlantilla?.origen === 'EQUIPO_5') {
+      const vigenteEsMismaVersion =
+        tipoVigente?.origen_plantilla === 'EQUIPO_5' &&
+        coincidePlantillaExacta(tipoVigente, metaPlantilla)
 
-    if (
-      metaPlantilla?.origen === 'EQUIPO_5' &&
-      tipoVigente &&
-      tipoVigente.origen_plantilla !== 'EQUIPO_5'
-    ) {
-      return {
-        definicionActiva: null,
-        errorPlantillaHistorica: `No se pudo recuperar la definición histórica de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar pérdida de información.`,
+      if (!vigenteEsMismaVersion) {
+        return {
+          definicionActiva: null,
+          errorPlantillaHistorica: `No está disponible la definición histórica exacta de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar sobrescribir atributos con una versión distinta.`,
+        }
       }
     }
 
@@ -262,6 +304,7 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
   const [valores, setValores] = useState(() =>
     construirValoresIniciales(definicionActiva?.campos ?? [], evidencia?.atributos, editando),
   )
+  const [camposTocados, setCamposTocados] = useState(() => new Set())
   const [fuente, setFuente] = useState(evidencia?.fuente ?? '')
   const [herramienta, setHerramienta] = useState(evidencia?.herramienta ?? '')
   const [fecha, setFecha] = useState(evidencia ? localDesdeIso(evidencia.fecha_obtencion) : localAhora())
@@ -274,16 +317,17 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
   useEffect(() => {
     if (!editando && tipoVigente) {
       setValores(construirValoresIniciales(tipoVigente.campos ?? [], null, false))
+      setCamposTocados(new Set())
     }
   }, [editando, tipoVigente])
 
   useEffect(() => {
     if (editando && definicionActiva) {
       setValores(construirValoresIniciales(definicionActiva.campos ?? [], evidencia?.atributos, true))
+      setCamposTocados(new Set())
     }
   }, [editando, definicionActiva, evidencia])
 
-  // Atributos históricos anteriores que ya no aparecen en la definición actual (excluyendo _plantilla)
   const atributosHistoricosConservados = useMemo(() => {
     if (!editando || !evidencia?.atributos || !definicionActiva) return []
     const nombresActuales = new Set((definicionActiva.campos ?? []).map((c) => c.nombre))
@@ -297,13 +341,17 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
     if (errorPlantillaHistorica || !definicionActiva) return
     setError('')
 
-    // Partir de los atributos previos en edición para no descartar datos históricos ni _plantilla
+    // En edición conservamos íntegros los valores/estructuras originales de los campos no tocados
     const atributos =
       editando && evidencia?.atributos && typeof evidencia.atributos === 'object'
         ? { ...evidencia.atributos }
         : {}
 
     for (const campo of definicionActiva.campos ?? []) {
+      const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
+      if (soloLectura || campo.oculto || campo.hidden) continue
+      if (editando && !camposTocados.has(campo.nombre)) continue
+
       const raw = valores[campo.nombre]
       if (campo.multiple) {
         const lista = (Array.isArray(raw) ? raw : [])
@@ -342,10 +390,22 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
     try {
       let guardada
       if (editando) {
-        guardada = await api.modificarEvidencia(evidencia.id_evidencia, { ...cuerpo, notas: notas ?? '', motivo })
+        guardada = await api.modificarEvidencia(evidencia.id_evidencia, {
+          ...cuerpo,
+          notas: notas ?? '',
+          motivo,
+        })
         avisar(`Evidencia actualizada (versión ${guardada.version})`)
       } else {
-        guardada = await api.crearEvidencia(idCaso, { ...cuerpo, clave_tipo: clave })
+        const payloadAlta = { ...cuerpo, clave_tipo: clave }
+        if (definicionActiva.origen_plantilla === 'EQUIPO_5') {
+          payloadAlta.referencia_plantilla = {
+            origen: 'EQUIPO_5',
+            id: definicionActiva.id_plantilla ?? definicionActiva.id ?? clave,
+            ...(definicionActiva.version !== undefined ? { version: definicionActiva.version } : {}),
+          }
+        }
+        guardada = await api.crearEvidencia(idCaso, payloadAlta)
         if (archivo) {
           try {
             const subido = await api.subirArchivo(guardada.id_evidencia, archivo, clave)
@@ -423,7 +483,7 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
                 <Icono className={`h-4 w-4 ${color}`} /> Datos de la entidad
               </span>
               {!editando && (
-                <button type="button" onClick={() => (setClave(null), setValores({}))} className="flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-400">
+                <button type="button" onClick={() => (setClave(null), setValores({}), setCamposTocados(new Set()))} className="flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-400">
                   <ArrowLeft className="h-3.5 w-3.5" /> Cambiar tipo
                 </button>
               )}
@@ -436,7 +496,10 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
                   mono={TIPOS_MONO.has(claveRender) && campo.principal}
                   valor={valores[campo.nombre]}
                   editando={editando}
-                  onChange={(v) => setValores((actual) => ({ ...actual, [campo.nombre]: v }))}
+                  onChange={(v) => {
+                    setCamposTocados((prev) => new Set(prev).add(campo.nombre))
+                    setValores((actual) => ({ ...actual, [campo.nombre]: v }))
+                  }}
                 />
               ))}
             </div>
@@ -444,8 +507,8 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
               evidencia?.atributos?._plantilla?.origen === 'EQUIPO_5') && (
               <p className="mt-2 text-xs text-slate-500">
                 Campos definidos por la plantilla del Equipo 5
-                {evidencia?.atributos?._plantilla?.version
-                  ? ` (versión ${evidencia.atributos._plantilla.version}).`
+                {(definicionActiva?.version ?? evidencia?.atributos?._plantilla?.version) !== undefined
+                  ? ` (versión ${definicionActiva?.version ?? evidencia.atributos._plantilla.version}).`
                   : '.'}
               </p>
             )}
@@ -503,7 +566,11 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
               <legend className="mb-2 text-sm font-medium text-slate-200">Archivo</legend>
               <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-700 bg-slate-950 px-4 py-3 text-sm text-slate-400 hover:border-cyan-600/60">
                 <Upload className="h-4 w-4 text-cyan-400" />
-                <span className="truncate">{archivo ? archivo.name : 'Selecciona la imagen o documento (se calculará su SHA-256)'}</span>
+                <span className="truncate">
+                  {archivo
+                    ? archivo.name
+                    : `Selecciona la imagen o documento (máx. ${MAX_MB_ARCHIVO} MB, se calculará su SHA-256)`}
+                </span>
                 <input type="file" className="sr-only" accept={claveRender === 'IMAGEN' ? 'image/png,image/jpeg,image/gif,image/webp' : '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.json,.docx,.xlsx'} onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
               </label>
             </fieldset>
