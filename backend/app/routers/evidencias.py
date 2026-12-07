@@ -53,6 +53,7 @@ from app.services.plantillas import (
     definicion_plantilla_objeto,
     resolver_plantilla_creacion,
     resolver_plantilla_edicion,
+    extraer_referencia_plantilla,
     sanitizar_atributos_cliente,
 )
 from app.services.serializacion import (
@@ -145,6 +146,7 @@ def _valor_principal(
     tipo: TipoEntidad,
     atributos: dict,
     campos_definicion: Optional[list[dict]] = None,
+    conservar: Optional[dict] = None,
 ) -> tuple[dict, str]:
     """Valida contra la definición de plantilla (E5 o catálogo local) y calcula valor_principal."""
     atributos_usuario = sanitizar_atributos_cliente(atributos)
@@ -159,7 +161,11 @@ def _valor_principal(
         raise HTTPException(422, f"Atributos no definidos: {', '.join(desconocidos)}")
 
     limpios: dict = {}
+    conservar = conservar or {}
     for nombre, campo in campos.items():
+        if nombre in conservar:  # valor histórico sin cambios: no se re-normaliza
+            limpios[nombre] = conservar[nombre]
+            continue
         valor = atributos_usuario.get(nombre)
         if isinstance(valor, str):
             valor = limpiar_texto(valor, 2000)
@@ -193,6 +199,36 @@ def _valor_principal(
     if len(texto) > 500:
         raise HTTPException(422, "El valor principal excede 500 caracteres")
     return limpios, texto
+
+
+def _atributos_edicion(
+    tipo: TipoEntidad, actuales: Optional[dict], nuevos: dict, campos_def: list[dict]
+) -> tuple[dict, str]:
+    """Fusiona atributos del PUT sin perder ni reescribir datos históricos."""
+    actuales = sanitizar_atributos_cliente(actuales)
+    nuevos = sanitizar_atributos_cliente(nuevos)
+    campos = {c["nombre"]: c for c in campos_def}
+    huerfanos = {k: v for k, v in actuales.items() if k not in campos}
+    conservar: dict = {}
+    for k, v in nuevos.items():
+        if k in campos:
+            if campos[k].get("solo_lectura") and v != actuales.get(k):
+                raise HTTPException(422, f"El campo '{k}' es de solo lectura")
+            if k in actuales and actuales[k] == v:
+                conservar[k] = actuales[k]
+        elif k in actuales:
+            if actuales[k] != v:
+                raise HTTPException(
+                    422, f"El atributo histórico '{k}' no está en la plantilla y no es editable"
+                )
+        # si no está en actuales ni en la plantilla, _valor_principal lo rechaza (422)
+    for k, c in campos.items():
+        if (c.get("solo_lectura") or c.get("oculto")) and k in actuales and k not in nuevos:
+            conservar[k] = actuales[k]
+    a_validar = {k: v for k, v in nuevos.items() if k in campos or k not in actuales}
+    limpios, principal = _valor_principal(tipo, a_validar, campos_def, conservar)
+    limpios.update(huerfanos)
+    return limpios, principal
 
 
 def _serial(valor):
@@ -455,14 +491,16 @@ def modificar_evidencia(
 
     nuevos: dict = {}
     if payload.atributos is not None:
-        atributos_validados, principal = _valor_principal(
+        atributos_validados, principal = _atributos_edicion(
             evidencia.tipo,
+            evidencia.atributos,
             payload.atributos,
-            campos_definicion=plantilla["campos"],
+            plantilla["campos"],
         )
         atributos_finales = inyectar_metadatos_plantilla(
             atributos_validados,
             plantilla,
+            marcar_local=extraer_referencia_plantilla(evidencia.atributos) is not None,
         )
         nuevos.update(atributos=atributos_finales, valor_principal=principal)
     if payload.fuente is not None:
