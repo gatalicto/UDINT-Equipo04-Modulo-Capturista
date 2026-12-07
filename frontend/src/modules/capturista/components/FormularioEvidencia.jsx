@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Plus, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { MAX_MB_ARCHIVO, api } from '../api/cliente.js'
 import { isoDesdeLocal, localAhora, localDesdeIso } from '../lib/formato.js'
 import { TIPOS_MONO, estiloTipo } from '../lib/tipos.js'
@@ -13,13 +13,49 @@ const INPUT_POR_TIPO = {
   numero: 'number',
 }
 
-function normalizarOpcion(opt) {
-  if (opt && typeof opt === 'object') {
-    const val = opt.valor ?? opt.value ?? ''
-    const etq = opt.etiqueta ?? opt.label ?? String(val)
-    return { valor: String(val), etiqueta: String(etq) }
+const esCampoMultiple = (campo) =>
+  Boolean(campo?.multiple || campo?.tipo === 'seleccion_multiple')
+
+const esCampoSeleccion = (campo) =>
+  campo?.tipo === 'seleccion' || campo?.tipo === 'seleccion_multiple'
+
+function normalizarDefinicionObjeto(definicion, metaFallback = null) {
+  if (!definicion) return null
+  if (Array.isArray(definicion)) {
+    return {
+      ...(metaFallback && typeof metaFallback === 'object' ? metaFallback : {}),
+      campos: definicion,
+    }
   }
-  return { valor: String(opt), etiqueta: String(opt) }
+  if (typeof definicion === 'object' && Array.isArray(definicion.campos)) {
+    return definicion
+  }
+  return null
+}
+
+function ordenarCampos(campos = []) {
+  return [...campos].sort((a, b) => {
+    const oa = typeof a.orden === 'number' ? a.orden : Number.MAX_SAFE_INTEGER
+    const ob = typeof b.orden === 'number' ? b.orden : Number.MAX_SAFE_INTEGER
+    return oa - ob
+  })
+}
+
+function obtenerOpcionesCampo(campo) {
+  if (Array.isArray(campo.opciones_detalle) && campo.opciones_detalle.length > 0) {
+    return campo.opciones_detalle.map((opt) => ({
+      valor: String(opt.valor ?? ''),
+      etiqueta: String(opt.etiqueta ?? opt.valor ?? ''),
+    }))
+  }
+  return (campo.opciones ?? []).map((opt) => {
+    if (opt && typeof opt === 'object') {
+      const val = opt.valor ?? opt.value ?? ''
+      const etq = opt.etiqueta ?? opt.label ?? String(val)
+      return { valor: String(val), etiqueta: String(etq) }
+    }
+    return { valor: String(opt), etiqueta: String(opt) }
+  })
 }
 
 function construirValoresIniciales(campos = [], atributosExistentes = null, editando = false) {
@@ -35,7 +71,7 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
       Object.prototype.hasOwnProperty.call(atributosExistentes, campo.nombre)
     const val = tienePrevio ? atributosExistentes[campo.nombre] : undefined
 
-    if (campo.multiple) {
+    if (esCampoMultiple(campo)) {
       if (Array.isArray(val)) {
         base[campo.nombre] = val.length > 0 ? [...val] : ['']
       } else if (val !== undefined && val !== null && val !== '') {
@@ -59,6 +95,7 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
 
 function InputSimple({ campo, valor, onChange, mono, editando, id }) {
   const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
+  const multiple = esCampoMultiple(campo)
   const claseMono =
     mono || ['ip', 'dominio', 'correo', 'telefono'].includes(campo.tipo) ? 'font-mono' : ''
 
@@ -99,8 +136,8 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
     )
   }
 
-  if (campo.tipo === 'seleccion') {
-    const opciones = (campo.opciones ?? []).map(normalizarOpcion)
+  if (esCampoSeleccion(campo)) {
+    const opciones = obtenerOpcionesCampo(campo)
     const actual = valor !== undefined && valor !== null ? String(valor) : ''
     const historicoFueraDeCatalogo =
       editando && actual !== '' && !opciones.some((o) => o.valor === actual)
@@ -112,7 +149,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
         className={claseInput}
         value={actual}
         onChange={(e) => onChange(e.target.value)}
-        required={campo.requerido && !campo.multiple && !soloLectura}
+        required={campo.requerido && !multiple && !soloLectura}
       >
         <option value="">Selecciona…</option>
         {historicoFueraDeCatalogo && (
@@ -136,7 +173,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
         className={claseInput}
         value={valor ?? ''}
         onChange={(e) => onChange(e.target.value)}
-        required={campo.requerido && !campo.multiple && !soloLectura}
+        required={campo.requerido && !multiple && !soloLectura}
       />
     )
   }
@@ -146,11 +183,15 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
       id={id}
       type={INPUT_POR_TIPO[campo.tipo] ?? 'text'}
       step={campo.tipo === 'numero' ? 'any' : undefined}
+      minLength={campo.validacion?.min_length ?? undefined}
+      maxLength={campo.validacion?.max_length ?? undefined}
+      min={campo.validacion?.min ?? undefined}
+      max={campo.validacion?.max ?? undefined}
       readOnly={soloLectura}
       className={`${claseInput} ${claseMono}`}
       value={valor ?? ''}
       onChange={(e) => onChange(e.target.value)}
-      required={campo.requerido && !campo.multiple && !soloLectura}
+      required={campo.requerido && !multiple && !soloLectura}
       placeholder={campo.tipo === 'telefono' ? '+52 444 123 4567' : campo.tipo === 'url' ? 'https://' : ''}
     />
   )
@@ -169,7 +210,7 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
     </label>
   )
 
-  if (campo.multiple) {
+  if (esCampoMultiple(campo)) {
     const lista = Array.isArray(valor) ? valor : ['']
     return (
       <div className="space-y-2 sm:col-span-2">
@@ -211,6 +252,7 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
             <Plus className="h-3.5 w-3.5" /> Agregar otro valor
           </button>
         )}
+        {campo.ayuda && <p className="text-xs text-slate-500">{campo.ayuda}</p>}
       </div>
     )
   }
@@ -226,42 +268,82 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
         editando={editando}
         onChange={onChange}
       />
+      {campo.ayuda && <p className="mt-1 text-xs text-slate-500">{campo.ayuda}</p>}
     </div>
   )
 }
 
 function coincidePlantillaExacta(definicion, meta) {
-  if (!definicion || !Array.isArray(definicion.campos)) return false
-  if (!meta) return true
-
-  const idDef = definicion.id_plantilla ?? definicion.id ?? definicion.clave
-  if (meta.id && idDef && String(idDef) !== String(meta.id) && String(definicion.clave) !== String(meta.id)) {
+  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
     return false
   }
+  if (!meta) return true
+
+  const idDef =
+    definicion.id ??
+    definicion.id_plantilla ??
+    definicion.plantilla_id ??
+    definicion.clave_tipo ??
+    definicion.clave
+  if (meta.id && idDef && String(idDef) !== String(meta.id)) {
+    return false
+  }
+  const versionDef = definicion.version ?? definicion.version_plantilla
   if (meta.version !== undefined && meta.version !== null) {
-    if (definicion.version === undefined || definicion.version === null) return false
-    if (Number(definicion.version) !== Number(meta.version)) return false
+    if (versionDef === undefined || versionDef === null) return false
+    if (Number(versionDef) !== Number(meta.version)) return false
   }
   return true
 }
 
-export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuardado, onCerrar }) {
+function extraerReferenciaAlta(tipo) {
+  if (!tipo) return { origen: 'CATALOGO_LOCAL' }
+  const ref = tipo.referencia_plantilla
+  if (ref && ref.origen === 'EQUIPO_5' && ref.id !== undefined) {
+    return {
+      origen: 'EQUIPO_5',
+      id: ref.id,
+      ...(ref.version !== undefined && ref.version !== null ? { version: ref.version } : {}),
+    }
+  }
+  if (tipo.origen_plantilla === 'EQUIPO_5') {
+    const id = tipo.id ?? tipo.id_plantilla ?? tipo.plantilla_id ?? tipo.clave
+    const version = tipo.version ?? tipo.version_plantilla
+    return {
+      origen: 'EQUIPO_5',
+      id,
+      ...(version !== undefined && version !== null ? { version } : {}),
+    }
+  }
+  return { origen: 'CATALOGO_LOCAL' }
+}
+
+export default function FormularioEvidencia({
+  tipos,
+  idCaso,
+  evidencia,
+  onRecargarTipos,
+  onGuardado,
+  onCerrar,
+}) {
   const avisar = useAviso()
   const editando = Boolean(evidencia)
   const [clave, setClave] = useState(evidencia?.tipo.clave ?? null)
 
   const tipoVigente = useMemo(() => tipos.find((t) => t.clave === clave), [tipos, clave])
 
-  // Verificar identidad y versión exactas de la plantilla histórica en edición
   const { definicionActiva, errorPlantillaHistorica } = useMemo(() => {
     if (!editando) {
       return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '' }
     }
 
-    if (evidencia?.error_plantilla_historica) {
+    if (evidencia?.edicion_habilitada === false || evidencia?.error_plantilla_historica) {
       return {
         definicionActiva: null,
-        errorPlantillaHistorica: String(evidencia.error_plantilla_historica),
+        errorPlantillaHistorica: String(
+          evidencia?.error_plantilla_historica ||
+            'No fue posible recuperar la definición histórica exacta de esta evidencia. La edición está bloqueada para evitar pérdida de datos.',
+        ),
       }
     }
 
@@ -270,30 +352,34 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
       evidencia?.atributos?._plantilla ||
       null
 
-    const historica =
-      evidencia?.plantilla_historica ||
-      evidencia?.definicion_plantilla ||
-      null
+    const historica = normalizarDefinicionObjeto(
+      evidencia?.definicion_plantilla ?? evidencia?.plantilla_historica,
+      metaPlantilla,
+    )
 
     if (historica && Array.isArray(historica.campos)) {
       if (!coincidePlantillaExacta(historica, metaPlantilla)) {
         return {
           definicionActiva: null,
-          errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada para evitar pérdida de datos.`,
+          errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada.`,
         }
       }
       return { definicionActiva: historica, errorPlantillaHistorica: '' }
     }
 
     if (metaPlantilla?.origen === 'EQUIPO_5') {
+      const refVigente = tipoVigente?.referencia_plantilla
       const vigenteEsMismaVersion =
-        tipoVigente?.origen_plantilla === 'EQUIPO_5' &&
-        coincidePlantillaExacta(tipoVigente, metaPlantilla)
+        (refVigente?.origen === 'EQUIPO_5' &&
+          String(refVigente.id) === String(metaPlantilla.id) &&
+          Number(refVigente.version) === Number(metaPlantilla.version)) ||
+        (tipoVigente?.origen_plantilla === 'EQUIPO_5' &&
+          coincidePlantillaExacta(tipoVigente, metaPlantilla))
 
       if (!vigenteEsMismaVersion) {
         return {
           definicionActiva: null,
-          errorPlantillaHistorica: `No está disponible la definición histórica exacta de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar sobrescribir atributos con una versión distinta.`,
+          errorPlantillaHistorica: `No está disponible la definición histórica exacta de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar sobrescribir atributos con otra versión.`,
         }
       }
     }
@@ -301,8 +387,13 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
     return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '' }
   }, [editando, evidencia, tipoVigente, clave])
 
+  const camposOrdenados = useMemo(
+    () => ordenarCampos(definicionActiva?.campos ?? []),
+    [definicionActiva],
+  )
+
   const [valores, setValores] = useState(() =>
-    construirValoresIniciales(definicionActiva?.campos ?? [], evidencia?.atributos, editando),
+    construirValoresIniciales(camposOrdenados, evidencia?.atributos, editando),
   )
   const [camposTocados, setCamposTocados] = useState(() => new Set())
   const [fuente, setFuente] = useState(evidencia?.fuente ?? '')
@@ -312,21 +403,24 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
   const [archivo, setArchivo] = useState(null)
   const [motivo, setMotivo] = useState('')
   const [error, setError] = useState('')
+  const [conflictoPlantilla, setConflictoPlantilla] = useState(false)
+  const [recargandoTipos, setRecargandoTipos] = useState(false)
   const [guardando, setGuardando] = useState(false)
 
   useEffect(() => {
     if (!editando && tipoVigente) {
-      setValores(construirValoresIniciales(tipoVigente.campos ?? [], null, false))
+      setValores(construirValoresIniciales(ordenarCampos(tipoVigente.campos ?? []), null, false))
       setCamposTocados(new Set())
+      setConflictoPlantilla(false)
     }
   }, [editando, tipoVigente])
 
   useEffect(() => {
     if (editando && definicionActiva) {
-      setValores(construirValoresIniciales(definicionActiva.campos ?? [], evidencia?.atributos, true))
+      setValores(construirValoresIniciales(camposOrdenados, evidencia?.atributos, true))
       setCamposTocados(new Set())
     }
-  }, [editando, definicionActiva, evidencia])
+  }, [editando, definicionActiva, camposOrdenados, evidencia])
 
   const atributosHistoricosConservados = useMemo(() => {
     if (!editando || !evidencia?.atributos || !definicionActiva) return []
@@ -336,74 +430,95 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
     )
   }, [editando, evidencia, definicionActiva])
 
+  async function manejarRecargaPlantilla() {
+    if (!onRecargarTipos) return
+    setRecargandoTipos(true)
+    try {
+      await onRecargarTipos()
+      setConflictoPlantilla(false)
+      setError('')
+      avisar('Plantilla actualizada con la versión vigente')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setRecargandoTipos(false)
+    }
+  }
+
   async function guardar(e) {
     e.preventDefault()
     if (errorPlantillaHistorica || !definicionActiva) return
     setError('')
+    setConflictoPlantilla(false)
 
-    // En edición conservamos íntegros los valores/estructuras originales de los campos no tocados
-    const atributos =
-      editando && evidencia?.atributos && typeof evidencia.atributos === 'object'
-        ? { ...evidencia.atributos }
-        : {}
+    // Si se edita y no se tocó ningún campo dinámico, se omite "atributos" en el PUT
+    const incluirAtributos = !editando || camposTocados.size > 0
+    let atributos = undefined
 
-    for (const campo of definicionActiva.campos ?? []) {
-      const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
-      if (soloLectura || campo.oculto || campo.hidden) continue
-      if (editando && !camposTocados.has(campo.nombre)) continue
-
-      const raw = valores[campo.nombre]
-      if (campo.multiple) {
-        const lista = (Array.isArray(raw) ? raw : [])
-          .map((v) => (typeof v === 'string' ? v.trim() : v))
-          .filter((v) => v !== '' && v !== null && v !== undefined)
-        if (campo.requerido && lista.length === 0) {
-          setError(`El campo "${campo.etiqueta || campo.nombre}" requiere al menos un valor.`)
-          return
+    if (incluirAtributos) {
+      atributos = {}
+      if (editando && evidencia?.atributos && typeof evidencia.atributos === 'object') {
+        for (const [k, v] of Object.entries(evidencia.atributos)) {
+          if (k !== '_plantilla') atributos[k] = v
         }
-        if (lista.length > 0) {
-          atributos[campo.nombre] = campo.tipo === 'numero' ? lista.map(Number) : lista
+      }
+
+      for (const campo of camposOrdenados) {
+        const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
+        if (soloLectura || campo.oculto || campo.hidden) continue
+        if (editando && !camposTocados.has(campo.nombre)) continue
+
+        const raw = valores[campo.nombre]
+        if (esCampoMultiple(campo)) {
+          const lista = (Array.isArray(raw) ? raw : [])
+            .map((v) => (typeof v === 'string' ? v.trim() : v))
+            .filter((v) => v !== '' && v !== null && v !== undefined)
+          if (campo.requerido && lista.length === 0) {
+            setError(`El campo "${campo.etiqueta || campo.nombre}" requiere al menos un valor.`)
+            return
+          }
+          if (lista.length > 0) {
+            atributos[campo.nombre] = campo.tipo === 'numero' ? lista.map(Number) : lista
+          } else {
+            delete atributos[campo.nombre]
+          }
+        } else if (campo.tipo === 'booleano') {
+          if (typeof raw === 'boolean') {
+            atributos[campo.nombre] = raw
+          } else {
+            delete atributos[campo.nombre]
+          }
+        } else if (raw !== '' && raw !== null && raw !== undefined) {
+          atributos[campo.nombre] = campo.tipo === 'numero' ? Number(raw) : raw
         } else {
           delete atributos[campo.nombre]
         }
-      } else if (campo.tipo === 'booleano') {
-        if (typeof raw === 'boolean') {
-          atributos[campo.nombre] = raw
-        } else {
-          delete atributos[campo.nombre]
-        }
-      } else if (raw !== '' && raw !== null && raw !== undefined) {
-        atributos[campo.nombre] = campo.tipo === 'numero' ? Number(raw) : raw
-      } else {
-        delete atributos[campo.nombre]
       }
     }
 
     setGuardando(true)
-    const cuerpo = {
-      atributos,
+    const cuerpoBase = {
+      ...(incluirAtributos ? { atributos } : {}),
       fuente,
       herramienta,
       fecha_obtencion: isoDesdeLocal(fecha),
       notas: notas || null,
     }
+
     try {
       let guardada
       if (editando) {
         guardada = await api.modificarEvidencia(evidencia.id_evidencia, {
-          ...cuerpo,
+          ...cuerpoBase,
           notas: notas ?? '',
           motivo,
         })
         avisar(`Evidencia actualizada (versión ${guardada.version})`)
       } else {
-        const payloadAlta = { ...cuerpo, clave_tipo: clave }
-        if (definicionActiva.origen_plantilla === 'EQUIPO_5') {
-          payloadAlta.referencia_plantilla = {
-            origen: 'EQUIPO_5',
-            id: definicionActiva.id_plantilla ?? definicionActiva.id ?? clave,
-            ...(definicionActiva.version !== undefined ? { version: definicionActiva.version } : {}),
-          }
+        const payloadAlta = {
+          ...cuerpoBase,
+          clave_tipo: clave,
+          referencia_plantilla: extraerReferenciaAlta(definicionActiva),
         }
         guardada = await api.crearEvidencia(idCaso, payloadAlta)
         if (archivo) {
@@ -419,7 +534,15 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
       }
       onGuardado(guardada)
     } catch (err) {
-      setError(err.message)
+      if (err?.status === 409 || err?.estado === 409) {
+        setConflictoPlantilla(true)
+        setError(
+          err.message ||
+            'La versión de la plantilla cambió mientras completabas el formulario. Recarga la plantilla para continuar sin perder consistencia.',
+        )
+      } else {
+        setError(err.message)
+      }
     } finally {
       setGuardando(false)
     }
@@ -449,9 +572,13 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
     )
   }
 
-  const claveRender = definicionActiva?.clave || clave || 'CORREO'
+  const claveRender = definicionActiva?.clave_tipo || definicionActiva?.clave || clave || 'CORREO'
   const nombreRender = definicionActiva?.nombre || tipoVigente?.nombre || claveRender
   const { icono: Icono, color } = estiloTipo(claveRender)
+  const refMostrar =
+    evidencia?.referencia_plantilla ||
+    definicionActiva?.referencia_plantilla ||
+    evidencia?.atributos?._plantilla
 
   return (
     <Modal
@@ -483,32 +610,46 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
                 <Icono className={`h-4 w-4 ${color}`} /> Datos de la entidad
               </span>
               {!editando && (
-                <button type="button" onClick={() => (setClave(null), setValores({}), setCamposTocados(new Set()))} className="flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-400">
+                <button
+                  type="button"
+                  onClick={() => (setClave(null), setValores({}), setCamposTocados(new Set()), setConflictoPlantilla(false))}
+                  className="flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-400"
+                >
                   <ArrowLeft className="h-3.5 w-3.5" /> Cambiar tipo
                 </button>
               )}
             </legend>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(definicionActiva?.campos ?? []).map((campo) => (
-                <CampoDinamico
-                  key={campo.nombre}
-                  campo={campo}
-                  mono={TIPOS_MONO.has(claveRender) && campo.principal}
-                  valor={valores[campo.nombre]}
-                  editando={editando}
-                  onChange={(v) => {
-                    setCamposTocados((prev) => new Set(prev).add(campo.nombre))
-                    setValores((actual) => ({ ...actual, [campo.nombre]: v }))
-                  }}
-                />
-              ))}
+              {camposOrdenados.map((campo, idx) => {
+                const anterior = idx > 0 ? camposOrdenados[idx - 1] : null
+                const mostrarSeccion =
+                  campo.seccion && campo.seccion !== anterior?.seccion && !campo.oculto && !campo.hidden
+                return (
+                  <div key={campo.nombre} className="contents">
+                    {mostrarSeccion && (
+                      <p className="mt-1 border-b border-slate-800/80 pb-1 text-xs font-medium uppercase tracking-wider text-slate-400 sm:col-span-2">
+                        {campo.seccion}
+                      </p>
+                    )}
+                    <CampoDinamico
+                      campo={campo}
+                      mono={TIPOS_MONO.has(claveRender) && campo.principal}
+                      valor={valores[campo.nombre]}
+                      editando={editando}
+                      onChange={(v) => {
+                        setCamposTocados((prev) => new Set(prev).add(campo.nombre))
+                        setValores((actual) => ({ ...actual, [campo.nombre]: v }))
+                      }}
+                    />
+                  </div>
+                )
+              })}
             </div>
-            {(definicionActiva?.origen_plantilla === 'EQUIPO_5' ||
-              evidencia?.atributos?._plantilla?.origen === 'EQUIPO_5') && (
+            {(refMostrar?.origen === 'EQUIPO_5' || definicionActiva?.origen_plantilla === 'EQUIPO_5') && (
               <p className="mt-2 text-xs text-slate-500">
                 Campos definidos por la plantilla del Equipo 5
-                {(definicionActiva?.version ?? evidencia?.atributos?._plantilla?.version) !== undefined
-                  ? ` (versión ${definicionActiva?.version ?? evidencia.atributos._plantilla.version}).`
+                {(refMostrar?.version ?? definicionActiva?.version ?? definicionActiva?.version_plantilla) !== undefined
+                  ? ` (versión ${refMostrar?.version ?? definicionActiva?.version ?? definicionActiva?.version_plantilla}).`
                   : '.'}
               </p>
             )}
@@ -586,6 +727,21 @@ export default function FormularioEvidencia({ tipos, idCaso, evidencia, onGuarda
           )}
 
           <MensajeError>{error}</MensajeError>
+
+          {conflictoPlantilla && onRecargarTipos && (
+            <div className="flex items-center justify-between rounded-md border border-amber-800/80 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+              <span>La definición de la plantilla cambió antes de guardar.</span>
+              <Boton
+                type="button"
+                variante="secundario"
+                cargando={recargandoTipos}
+                onClick={manejarRecargaPlantilla}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Recargar plantilla
+              </Boton>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
             <Boton variante="secundario" onClick={onCerrar}>
               Cancelar
