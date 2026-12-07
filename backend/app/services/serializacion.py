@@ -1,0 +1,93 @@
+"""Conversión de modelos a los esquemas del contrato OpenAPI v1.1.0."""
+
+from app.models_evidencias import Evidencia, RelacionEvidencia
+
+
+def iso(valor):
+    return valor.isoformat() if valor else None
+
+
+def etiqueta_a_dict(e) -> dict:
+    return {"id_etiqueta": e.id_etiqueta, "nombre": e.nombre, "color": e.color}
+
+
+def archivo_a_dict(a) -> dict:
+    return {
+        "id_archivo": a.id_archivo,
+        "id_evidencia": a.id_evidencia,
+        "nombre_original": a.nombre_original,
+        "tipo_mime": a.tipo_mime,
+        "tamano_bytes": a.tamano_bytes,
+        "hash_sha256": a.hash_sha256,
+        "id_usuario_carga": a.id_usuario_carga,
+        "fecha_carga": iso(a.fecha_carga),
+        "url_descarga": f"/api/v1/capturista/archivos/{a.id_archivo}/descarga",
+    }
+
+
+def relacion_a_dict(r: RelacionEvidencia, id_evidencia: int) -> dict:
+    """Relación vista desde id_evidencia (SALIENTE si es el origen)."""
+    saliente = r.id_evidencia_origen == id_evidencia
+    otra = r.destino if saliente else r.origen
+    return {
+        "id_relacion": r.id_relacion,
+        "id_evidencia_origen": r.id_evidencia_origen,
+        "id_evidencia_destino": r.id_evidencia_destino,
+        "tipo_relacion": r.tipo_relacion,
+        "descripcion": r.descripcion,
+        "id_usuario": r.id_usuario,
+        "fecha_registro": iso(r.fecha_registro),
+        "direccion": "SALIENTE" if saliente else "ENTRANTE",
+        "evidencia_relacionada": {
+            "id_evidencia": otra.id_evidencia,
+            "tipo": otra.tipo.clave,
+            "valor_principal": otra.valor_principal,
+        },
+    }
+
+
+def evidencia_resumen(e: Evidencia) -> dict:
+    return {
+        "id_evidencia": e.id_evidencia,
+        "id_caso": e.id_caso,
+        "tipo": {
+            "id_tipo_entidad": e.tipo.id_tipo_entidad,
+            "clave": e.tipo.clave,
+            "nombre": e.tipo.nombre,
+        },
+        "valor_principal": e.valor_principal,
+        "fuente": e.fuente,
+        "herramienta": e.herramienta,
+        "fecha_obtencion": iso(e.fecha_obtencion),
+        "id_capturista": e.id_capturista,
+        "version": e.version,
+        "activo": e.activo,
+        "fecha_registro": iso(e.fecha_registro),
+        "fecha_ultima_modificacion": iso(e.fecha_ultima_modificacion),
+        "total_archivos": len(e.archivos),
+        "pendiente_archivo": bool(e.tipo.requiere_archivo and not e.archivos),
+        "etiquetas": [etiqueta_a_dict(t) for t in e.etiquetas],
+    }
+
+
+def evidencia_con_contenido(e: Evidencia) -> dict:
+    return {**evidencia_resumen(e), "atributos": e.atributos, "notas": e.notas}
+
+
+def evidencia_detalle(db, e: Evidencia) -> dict:
+    relaciones = (
+        db.query(RelacionEvidencia)
+        .filter(
+            RelacionEvidencia.activo.is_(True),
+            (RelacionEvidencia.id_evidencia_origen == e.id_evidencia)
+            | (RelacionEvidencia.id_evidencia_destino == e.id_evidencia),
+        )
+        .order_by(RelacionEvidencia.id_relacion)
+        .all()
+    )
+    visibles = [r for r in relaciones if r.origen.activo and r.destino.activo]
+    return {
+        **evidencia_con_contenido(e),
+        "archivos": [archivo_a_dict(a) for a in e.archivos],
+        "relaciones": [relacion_a_dict(r, e.id_evidencia) for r in visibles],
+    }
