@@ -77,7 +77,10 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
     rolGeneral === 'CAPTURISTA' && Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
   const admiteEscritura = ['ABIERTO', 'EN INVESTIGACION'].includes(caso?.estatus)
   const puedeEditar = Boolean(
-    caso && (typeof caso.puede_capturar === 'boolean' ? caso.puede_capturar : admiteEscritura && (esAdmin || esCapturistaAutorizado)),
+    caso &&
+      (typeof caso.puede_capturar === 'boolean'
+        ? caso.puede_capturar
+        : admiteEscritura && (esAdmin || esCapturistaAutorizado)),
   )
 
   useEffect(() => {
@@ -199,6 +202,12 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
   ])
 
   const refrescar = useCallback(() => setRecarga((n) => n + 1), [])
+
+  const recargarTipos = useCallback(async () => {
+    const listaTipos = await api.tiposEntidad()
+    setTipos(Array.isArray(listaTipos) ? listaTipos : [])
+  }, [])
+
   const cambiarFiltro = (campo, valor) => {
     setFiltros((f) => ({ ...f, [campo]: valor }))
     setNumPagina(1)
@@ -431,6 +440,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
         <FormularioEvidencia
           tipos={tipos}
           idCaso={idCaso}
+          onRecargarTipos={recargarTipos}
           onCerrar={() => setNueva(false)}
           onGuardado={(ev) => {
             setNueva(false)
@@ -446,6 +456,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
           tipos={tipos}
           puedeEditar={puedeEditar}
           evidenciasCaso={pagina?.items ?? []}
+          onRecargarTipos={recargarTipos}
           onCambio={refrescar}
           onCerrar={() => setSeleccion(null)}
           onAbrir={setSeleccion}
