@@ -165,6 +165,9 @@ def consultar_detalle_e5(
             resp = client.get(url, headers=_headers_e5(auth_header))
             if resp.status_code == status.HTTP_404_NOT_FOUND:
                 return None
+            if resp.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN):
+                # Nunca se oculta una falla de autorización con respaldo local
+                raise HTTPException(resp.status_code, "Equipo 5 rechazó la consulta de plantillas")
             resp.raise_for_status()
             payload = resp.json()
             if isinstance(payload, dict):
@@ -215,6 +218,42 @@ def _normalizar_opciones(opciones_raw: Any) -> list[dict[str, str]]:
     return normalizadas
 
 
+def homologar_campo(campo: dict[str, Any]) -> dict[str, Any]:
+    """opciones -> valores canónicos (str); opciones_detalle -> [{valor, etiqueta}]."""
+    c = dict(campo)
+    detalle = _normalizar_opciones(c.get("opciones_detalle") or c.get("opciones"))
+    if detalle:
+        c["opciones"] = [o["valor"] for o in detalle]
+        c["opciones_detalle"] = detalle
+    return c
+
+
+def homologar_campos(campos: Optional[list]) -> list[dict[str, Any]]:
+    return [homologar_campo(c) for c in (campos or []) if isinstance(c, dict)]
+
+
+def definicion_plantilla_objeto(plantilla: dict[str, Any]) -> dict[str, Any]:
+    """Estructura homologada con Moi: {origen, id, version, clave_tipo, campos}."""
+    return {
+        "origen": plantilla.get("origen"),
+        "id": plantilla.get("id"),
+        "version": plantilla.get("version"),
+        "clave_tipo": plantilla.get("clave_tipo"),
+        "campos": homologar_campos(plantilla.get("campos")),
+    }
+
+
+def _plantilla_local(tipo: TipoEntidad) -> dict[str, Any]:
+    return {
+        "id": tipo.clave.lower(),
+        "clave_tipo": tipo.clave,
+        "nombre": tipo.nombre,
+        "version": 1,
+        "origen": "CATALOGO_LOCAL",
+        "campos": homologar_campos(list(tipo.atributos or [])),
+    }
+
+
 def normalizar_plantilla_e5(
     plantilla_e5: dict[str, Any],
     clave_tipo_fallback: Optional[str] = None,
@@ -257,7 +296,11 @@ def normalizar_plantilla_e5(
 
         opciones = _normalizar_opciones(campo.get("opciones") or campo.get("options"))
         if opciones:
-            campo_norm["opciones"] = opciones
+            campo_norm["opciones"] = [o["valor"] for o in opciones]
+            campo_norm["opciones_detalle"] = opciones
+        for extra in ("solo_lectura", "oculto", "seccion", "orden"):
+            if extra in campo:
+                campo_norm[extra] = campo[extra]
         if campo.get("placeholder"):
             campo_norm["placeholder"] = str(campo["placeholder"])
         if campo.get("ayuda") or campo.get("descripcion"):
@@ -350,7 +393,7 @@ def construir_catalogo_tipos(
                     "nombre": t.nombre,
                     "descripcion": t.descripcion,
                     "requiere_archivo": t.requiere_archivo,
-                    "campos": remota["campos"],
+                    "campos": homologar_campos(remota["campos"]),
                     "origen_plantilla": "EQUIPO_5",
                     "plantilla_id": remota["id"],
                     "version_plantilla": remota["version"],
@@ -364,7 +407,7 @@ def construir_catalogo_tipos(
                     "nombre": t.nombre,
                     "descripcion": t.descripcion,
                     "requiere_archivo": t.requiere_archivo,
-                    "campos": list(t.atributos or []),
+                    "campos": homologar_campos(list(t.atributos or [])),
                     "origen_plantilla": "CATALOGO_LOCAL",
                     "plantilla_id": t.clave.lower(),
                     "version_plantilla": 1,
@@ -373,14 +416,66 @@ def construir_catalogo_tipos(
     return resultado
 
 
+def _conflicto(codigo: str, mensaje: str, http: int = status.HTTP_409_CONFLICT, **extra) -> HTTPException:
+    return HTTPException(http, {"codigo": codigo, "mensaje": mensaje, **extra})
+
+
 def resolver_plantilla_creacion(
     tipo: TipoEntidad,
     auth_header: Optional[str],
     plantilla_id_e5: Optional[str] = None,
+    referencia: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Para POST /casos/{id_caso}/evidencias:
-    Usa la definición vigente de E5 si está disponible; si no, usa el catálogo local.
+    """POST /casos/{id}/evidencias.
+
+    - Con referencia_plantilla EQUIPO_5: exige id y versión válidos, valida contra la
+      versión vigente de E5 (409 PLANTILLA_VERSION_CONFLICTO si ya no coincide).
+    - Con referencia CATALOGO_LOCAL: usa el catálogo local sin consultar E5.
+    - Sin referencia (compatibilidad): vigente de E5 si existe; si no, catálogo local.
     """
+    if referencia:
+        origen = referencia.get("origen")
+        if origen == "CATALOGO_LOCAL":
+            return _plantilla_local(tipo)
+        pid = str(referencia.get("id") or "").strip()
+        version = referencia.get("version")
+        if (
+            origen != "EQUIPO_5"
+            or not pid
+            or isinstance(version, bool)
+            or not isinstance(version, int)
+            or version < 1
+        ):
+            raise HTTPException(422, "referencia_plantilla de EQUIPO_5 requiere id y version válidos")
+        vigente = consultar_detalle_e5(pid, auth_header, version=None)
+        if not vigente:
+            raise _conflicto(
+                "PLANTILLA_NO_DISPONIBLE",
+                f"No se pudo obtener la plantilla '{pid}' de Equipo 5; alta bloqueada.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        norm = normalizar_plantilla_e5(vigente, clave_tipo_fallback=tipo.clave)
+        if norm["id"] != pid:
+            raise _conflicto(
+                "PLANTILLA_VERSION_CONFLICTO",
+                f"La plantilla '{pid}' no coincide con la vigente '{norm['id']}'.",
+                version_vigente=norm["version"],
+            )
+        if norm["clave_tipo"] != tipo.clave.upper():
+            raise HTTPException(
+                422, f"La plantilla '{pid}' no corresponde al tipo de entidad {tipo.clave}"
+            )
+        if norm["version"] != version:
+            raise _conflicto(
+                "PLANTILLA_VERSION_CONFLICTO",
+                f"La versión {version} de la plantilla '{pid}' ya no es la vigente "
+                f"({norm['version']}). Recargue la plantilla.",
+                version_vigente=norm["version"],
+            )
+        if not norm["campos"]:
+            raise HTTPException(422, f"La plantilla '{pid}' no define campos válidos")
+        return norm
+
     for candidato in _candidatos_id_e5(tipo, plantilla_id_e5):
         detalle = consultar_detalle_e5(candidato, auth_header, version=None)
         if detalle:
@@ -388,14 +483,7 @@ def resolver_plantilla_creacion(
             if norm["campos"]:
                 return norm
 
-    return {
-        "id": tipo.clave.lower(),
-        "clave_tipo": tipo.clave,
-        "nombre": tipo.nombre,
-        "version": 1,
-        "origen": "CATALOGO_LOCAL",
-        "campos": list(tipo.atributos or []),
-    }
+    return _plantilla_local(tipo)
 
 
 def resolver_plantilla_edicion(
@@ -425,21 +513,25 @@ def resolver_plantilla_edicion(
                 "La edición está bloqueada para evitar pérdida de información."
             )
 
+        for campo_ref, esperado in (("id", pid), ("version", version)):
+            recibido = detalle_hist.get(campo_ref)
+            if recibido is not None and str(recibido) != str(esperado):
+                raise ErrorPlantillaHistorica(
+                    f"E5 devolvió {campo_ref}={recibido} y se esperaba {esperado}; edición bloqueada."
+                )
         norm = normalizar_plantilla_e5(detalle_hist, clave_tipo_fallback=tipo.clave)
+        norm["id"], norm["version"] = pid, version
+        if norm["clave_tipo"] != tipo.clave.upper():
+            raise ErrorPlantillaHistorica(
+                f"La plantilla histórica '{pid}' no corresponde al tipo {tipo.clave}."
+            )
         if not norm["campos"]:
             raise ErrorPlantillaHistorica(
                 f"La plantilla histórica '{pid}' versión {version} no contiene definición de campos válida."
             )
         return norm
 
-    return {
-        "id": tipo.clave.lower(),
-        "clave_tipo": tipo.clave,
-        "nombre": tipo.nombre,
-        "version": 1,
-        "origen": "CATALOGO_LOCAL",
-        "campos": list(tipo.atributos or []),
-    }
+    return _plantilla_local(tipo)
 
 
 # ---------------------------------------------------------------------------

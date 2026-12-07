@@ -3,7 +3,10 @@
 from typing import Optional
 
 from app.models_evidencias import Evidencia, RelacionEvidencia
-from app.services.plantillas import extraer_referencia_plantilla
+from app.services.plantillas import (
+    definicion_plantilla_objeto,
+    extraer_referencia_plantilla,
+)
 
 
 def iso(valor):
@@ -53,11 +56,7 @@ def _referencia_plantilla_evidencia(e: Evidencia) -> dict:
     meta = extraer_referencia_plantilla(e.atributos)
     if meta:
         return meta
-    return {
-        "origen": "CATALOGO_LOCAL",
-        "id": e.tipo.clave.lower(),
-        "version": 1,
-    }
+    return {"origen": "CATALOGO_LOCAL"}
 
 
 def evidencia_resumen(e: Evidencia) -> dict:
@@ -92,8 +91,9 @@ def evidencia_con_contenido(e: Evidencia) -> dict:
 def evidencia_detalle(
     db,
     e: Evidencia,
-    definicion_plantilla: Optional[list[dict]] = None,
+    definicion_plantilla: Optional[dict] = None,
     edicion_habilitada: bool = True,
+    error_plantilla_historica: Optional[str] = None,
 ) -> dict:
     relaciones = (
         db.query(RelacionEvidencia)
@@ -106,15 +106,21 @@ def evidencia_detalle(
         .all()
     )
     visibles = [r for r in relaciones if r.origen.activo and r.destino.activo]
-    campos = (
-        definicion_plantilla
-        if definicion_plantilla is not None
-        else (list(e.tipo.atributos or []) if edicion_habilitada else None)
-    )
+    if definicion_plantilla is None and edicion_habilitada:
+        definicion_plantilla = definicion_plantilla_objeto(
+            {
+                "origen": "CATALOGO_LOCAL",
+                "id": e.tipo.clave.lower(),
+                "version": 1,
+                "clave_tipo": e.tipo.clave,
+                "campos": list(e.tipo.atributos or []),
+            }
+        )
     return {
         **evidencia_con_contenido(e),
         "archivos": [archivo_a_dict(a) for a in e.archivos],
         "relaciones": [relacion_a_dict(r, e.id_evidencia) for r in visibles],
-        "definicion_plantilla": campos,
+        "definicion_plantilla": definicion_plantilla,
         "edicion_habilitada": edicion_habilitada,
+        "error_plantilla_historica": error_plantilla_historica,
     }
