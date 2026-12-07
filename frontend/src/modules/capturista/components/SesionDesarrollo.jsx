@@ -1,5 +1,11 @@
-import { UserCog } from 'lucide-react'
-import { guardarSesionDev, sesionDev, tokenSesion } from '../lib/sesion.js'
+import { ShieldCheck, UserCog } from 'lucide-react'
+import {
+  guardarSesionDev,
+  rolActual,
+  sesionDev,
+  tokenSesion,
+  usuarioActual,
+} from '../lib/sesion.js'
 
 const PERFILES = [
   { idUsuario: '1', rol: 'ADMINISTRADOR', nombre: 'Administrador #1' },
@@ -9,11 +15,33 @@ const PERFILES = [
   { idUsuario: '5', rol: 'CONSULTOR', nombre: 'Consultor #5 (sin acceso)' },
 ]
 
-// Solo visible mientras el Equipo 2 no entrega el inicio de sesión (sin JWT).
-export default function SesionDesarrollo({ onCambio }) {
-  if (tokenSesion()) return null
+// El selector X-Dev-* solo aparece cuando no existe sesión institucional (sin JWT).
+export default function SesionDesarrollo({ perfilInstitucional = null, onCambio }) {
+  if (tokenSesion()) {
+    const usuario = perfilInstitucional || usuarioActual()
+    const rol = rolActual()
+    if (!usuario && !rol) return null
+    const etiqueta =
+      usuario?.nombre ||
+      usuario?.correo ||
+      (usuario?.id_usuario || usuario?.id ? `Usuario #${usuario.id_usuario || usuario.id}` : 'Sesión institucional')
+
+    return (
+      <div className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300">
+        <ShieldCheck className="h-4 w-4 text-emerald-400" />
+        <span>{etiqueta}</span>
+        {rol && (
+          <span className="rounded border border-cyan-800 bg-cyan-950 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300">
+            {rol}
+          </span>
+        )}
+      </div>
+    )
+  }
+
   const actual = sesionDev()
   const valor = `${actual.idUsuario}|${actual.rol}`
+
   return (
     <label className="flex items-center gap-2 rounded-md border border-dashed border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400">
       <UserCog className="h-4 w-4 text-amber-400" />
