@@ -50,6 +50,7 @@ from app.services.plantillas import (
     ErrorPlantillaHistorica,
     construir_catalogo_tipos,
     inyectar_metadatos_plantilla,
+    definicion_plantilla_objeto,
     resolver_plantilla_creacion,
     resolver_plantilla_edicion,
     sanitizar_atributos_cliente,
@@ -234,6 +235,11 @@ def registrar_evidencia(
         tipo,
         _auth_header(request),
         plantilla_id_e5=payload.plantilla_id,
+        referencia=(
+            payload.referencia_plantilla.model_dump()
+            if payload.referencia_plantilla
+            else None
+        ),
     )
     atributos_validados, principal = _valor_principal(
         tipo,
@@ -280,7 +286,7 @@ def registrar_evidencia(
         evidencia_detalle(
             db,
             evidencia,
-            definicion_plantilla=plantilla["campos"],
+            definicion_plantilla=definicion_plantilla_objeto(plantilla),
             edicion_habilitada=True,
         ),
         "Evidencia registrada",
@@ -401,12 +407,14 @@ def consultar_evidencia(
             evidencia.atributos,
             _auth_header(request),
         )
-        campos = plantilla["campos"]
+        campos = definicion_plantilla_objeto(plantilla)
         edicion_habilitada = True
-    except ErrorPlantillaHistorica:
-        # Conserva la consulta de la evidencia aunque la versión histórica no esté disponible
+        error_historico = None
+    except ErrorPlantillaHistorica as exc:
+        # Conserva la consulta aunque la versión histórica no esté disponible
         campos = None
         edicion_habilitada = False
+        error_historico = exc.detalle
 
     return ok(
         evidencia_detalle(
@@ -414,6 +422,7 @@ def consultar_evidencia(
             evidencia,
             definicion_plantilla=campos,
             edicion_habilitada=edicion_habilitada,
+            error_plantilla_historica=error_historico,
         ),
         "Evidencia obtenida",
     )
@@ -439,7 +448,10 @@ def modificar_evidencia(
             _auth_header(request),
         )
     except ErrorPlantillaHistorica as exc:
-        raise HTTPException(exc.codigo_http, exc.detalle) from exc
+        raise HTTPException(
+            exc.codigo_http,
+            {"codigo": "PLANTILLA_HISTORICA_NO_DISPONIBLE", "mensaje": exc.detalle},
+        ) from exc
 
     nuevos: dict = {}
     if payload.atributos is not None:
@@ -493,7 +505,7 @@ def modificar_evidencia(
         evidencia_detalle(
             db,
             evidencia,
-            definicion_plantilla=plantilla["campos"],
+            definicion_plantilla=definicion_plantilla_objeto(plantilla),
             edicion_habilitada=True,
         ),
         "Evidencia modificada",
