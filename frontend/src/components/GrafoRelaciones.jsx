@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react'
-import { estiloTipo } from '../lib/tipos.js'
+import { estiloTipo } from '../modules/capturista/lib/tipos.js'
 
 const ANCHO = 820
 const ALTO = 520
