@@ -45,6 +45,7 @@ function valorLegible(valor) {
   if (valor === true) return 'Sí'
   if (valor === false) return 'No'
   if (valor === null || valor === undefined || valor === '') return '—'
+  if (Array.isArray(valor)) return valor.length > 0 ? valor.join(', ') : '—'
   if (typeof valor === 'object') return JSON.stringify(valor)
   return String(valor)
 }
@@ -57,7 +58,9 @@ function cambiosLegibles(anteriores, nuevos) {
     const atributos = origen.atributos
     if (atributos && typeof atributos === 'object') {
       delete origen.atributos
-      Object.entries(atributos).forEach(([k, v]) => (origen[`atributos.${k}`] = v))
+      Object.entries(atributos).forEach(([k, v]) => {
+        if (k !== '_plantilla') origen[`atributos.${k}`] = v
+      })
     }
   }
   const campos = [...new Set([...Object.keys(antes), ...Object.keys(despues)])]
@@ -119,6 +122,7 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
   const avisar = useAviso()
   const [ev, setEv] = useState(null)
   const [error, setError] = useState('')
+  const [errorCustodia, setErrorCustodia] = useState('')
   const [pestana, setPestana] = useState('datos')
   const [custodia, setCustodia] = useState(null)
   const [tiposRelacion, setTiposRelacion] = useState([])
@@ -134,6 +138,7 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
     try {
       setEv(await api.evidencia(idEvidencia))
       setCustodia(null)
+      setErrorCustodia('')
     } catch (e) {
       setError(e.message)
     }
@@ -150,10 +155,13 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
   }, [])
 
   useEffect(() => {
-    if (pestana === 'custodia' && custodia === null) {
-      api.custodia(idEvidencia).then((m) => setCustodia(m.reverse())).catch((e) => setError(e.message))
+    if (pestana === 'custodia' && custodia === null && !errorCustodia) {
+      api
+        .custodia(idEvidencia)
+        .then((m) => setCustodia(m.reverse()))
+        .catch((e) => setErrorCustodia(e.message))
     }
-  }, [pestana, custodia, idEvidencia])
+  }, [pestana, custodia, errorCustodia, idEvidencia])
 
   async function despuesDeCambio(mensaje) {
     if (mensaje) avisar(mensaje)
@@ -180,7 +188,14 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
     )
   }
 
-  const tipo = tipos.find((t) => t.clave === ev.tipo.clave)
+  const tipoVigente = tipos.find((t) => t.clave === ev.tipo.clave)
+  const definicionMostrar = ev.plantilla_historica || ev.definicion_plantilla || tipoVigente
+  const camposDefinidos = definicionMostrar?.campos ?? []
+  const nombresDefinidos = new Set(camposDefinidos.map((c) => c.nombre))
+  const atributosHistoricosExtra = Object.entries(ev.atributos ?? {}).filter(
+    ([k]) => k !== '_plantilla' && !nombresDefinidos.has(k),
+  )
+
   const { icono: Icono, color } = estiloTipo(ev.tipo.clave)
   const editable = puedeEditar && ev.activo
   const candidatos = evidenciasCaso.filter((e) => e.id_evidencia !== ev.id_evidencia)
@@ -230,11 +245,19 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
         {pestana === 'datos' && (
           <>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-              {(tipo?.campos ?? []).map((campo) => (
+              {camposDefinidos.map((campo) => (
                 <div key={campo.nombre} className={campo.principal || campo.tipo === 'texto_largo' ? 'sm:col-span-2' : ''}>
-                  <dt className="text-xs text-slate-500">{campo.etiqueta}</dt>
+                  <dt className="text-xs text-slate-500">{campo.etiqueta || campo.nombre}</dt>
                   <dd className={`mt-0.5 break-words text-sm text-slate-200 ${['ip', 'dominio', 'correo', 'telefono'].includes(campo.tipo) ? 'font-mono' : ''}`}>
-                    {valorLegible(ev.atributos[campo.nombre])}
+                    {valorLegible(ev.atributos?.[campo.nombre])}
+                  </dd>
+                </div>
+              ))}
+              {atributosHistoricosExtra.map(([claveHist, valorHist]) => (
+                <div key={claveHist}>
+                  <dt className="text-xs text-slate-500">{claveHist} (histórico)</dt>
+                  <dd className="mt-0.5 break-words font-mono text-sm text-slate-200">
+                    {valorLegible(valorHist)}
                   </dd>
                 </div>
               ))}
@@ -338,7 +361,7 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
             {editable && (
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950 px-4 py-6 text-sm text-slate-400 hover:border-cyan-600/60">
                 <Upload className="h-4 w-4 text-cyan-400" />
-                {subiendo ? 'Cargando y calculando SHA-256…' : 'Adjuntar archivo (PDF, imagen, Office, texto)'}
+                {subiendo ? 'Cargando y calculando SHA-256…' : 'Adjuntar archivo (PDF, imagen, Office, texto, máx. 20 MB)'}
                 <input
                   type="file"
                   className="sr-only"
@@ -348,7 +371,10 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
                     e.target.value = ''
                     if (!archivo) return
                     setSubiendo(true)
-                    await ejecutar(api.subirArchivo(ev.id_evidencia, archivo), 'Archivo cargado y hash calculado')
+                    await ejecutar(
+                      api.subirArchivo(ev.id_evidencia, archivo, ev.tipo.clave),
+                      'Archivo cargado y hash calculado',
+                    )
                     setSubiendo(false)
                   }}
                 />
@@ -425,7 +451,11 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
         )}
 
         {pestana === 'custodia' && (
-          custodia === null ? <Cargando texto="Cargando cadena de custodia…" /> : (
+          errorCustodia ? (
+            <MensajeError>{errorCustodia}</MensajeError>
+          ) : custodia === null ? (
+            <Cargando texto="Cargando cadena de custodia…" />
+          ) : (
             <ol className="relative space-y-4 border-l border-slate-800 pl-5">
               {custodia.map((m) => {
                 const cambios = cambiosLegibles(m.datos_anteriores, m.datos_nuevos)
