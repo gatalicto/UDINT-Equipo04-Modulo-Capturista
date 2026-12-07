@@ -1,6 +1,9 @@
 """Conversión de modelos a los esquemas del contrato OpenAPI v1.1.0."""
 
+from typing import Optional
+
 from app.models_evidencias import Evidencia, RelacionEvidencia
+from app.services.plantillas import extraer_referencia_plantilla
 
 
 def iso(valor):
@@ -46,6 +49,17 @@ def relacion_a_dict(r: RelacionEvidencia, id_evidencia: int) -> dict:
     }
 
 
+def _referencia_plantilla_evidencia(e: Evidencia) -> dict:
+    meta = extraer_referencia_plantilla(e.atributos)
+    if meta:
+        return meta
+    return {
+        "origen": "CATALOGO_LOCAL",
+        "id": e.tipo.clave.lower(),
+        "version": 1,
+    }
+
+
 def evidencia_resumen(e: Evidencia) -> dict:
     return {
         "id_evidencia": e.id_evidencia,
@@ -67,6 +81,7 @@ def evidencia_resumen(e: Evidencia) -> dict:
         "total_archivos": len(e.archivos),
         "pendiente_archivo": bool(e.tipo.requiere_archivo and not e.archivos),
         "etiquetas": [etiqueta_a_dict(t) for t in e.etiquetas],
+        "referencia_plantilla": _referencia_plantilla_evidencia(e),
     }
 
 
@@ -74,7 +89,12 @@ def evidencia_con_contenido(e: Evidencia) -> dict:
     return {**evidencia_resumen(e), "atributos": e.atributos, "notas": e.notas}
 
 
-def evidencia_detalle(db, e: Evidencia) -> dict:
+def evidencia_detalle(
+    db,
+    e: Evidencia,
+    definicion_plantilla: Optional[list[dict]] = None,
+    edicion_habilitada: bool = True,
+) -> dict:
     relaciones = (
         db.query(RelacionEvidencia)
         .filter(
@@ -86,8 +106,15 @@ def evidencia_detalle(db, e: Evidencia) -> dict:
         .all()
     )
     visibles = [r for r in relaciones if r.origen.activo and r.destino.activo]
+    campos = (
+        definicion_plantilla
+        if definicion_plantilla is not None
+        else (list(e.tipo.atributos or []) if edicion_habilitada else None)
+    )
     return {
         **evidencia_con_contenido(e),
         "archivos": [archivo_a_dict(a) for a in e.archivos],
         "relaciones": [relacion_a_dict(r, e.id_evidencia) for r in visibles],
+        "definicion_plantilla": campos,
+        "edicion_habilitada": edicion_habilitada,
     }

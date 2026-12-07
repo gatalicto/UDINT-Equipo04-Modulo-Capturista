@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from datetime import date
 from typing import Optional
 
 from fastapi import HTTPException
@@ -24,10 +25,23 @@ def validar_tipo_relacion(valor: str) -> str:
     return tipo
 
 
-# Reglas por tipo de campo del catálogo (cap_tipos_entidad.atributos)
+# Reglas por tipo de campo del catálogo (cap_tipos_entidad.atributos y E5 normalizado)
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DOMINIO = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$", re.I)
 _TEL = re.compile(r"^\+?[0-9]{7,15}$")
+
+
+def _valores_opciones(opciones: list) -> list[str]:
+    """Soporta opciones como lista de strings o lista de objetos {valor, etiqueta}."""
+    valores: list[str] = []
+    for op in opciones:
+        if isinstance(op, dict):
+            val = op.get("valor") if op.get("valor") is not None else op.get("value")
+            if val is not None:
+                valores.append(str(val))
+        else:
+            valores.append(str(op))
+    return valores
 
 
 def validar_valor(campo: dict, valor) -> None:
@@ -61,7 +75,16 @@ def validar_valor(campo: dict, valor) -> None:
         raise HTTPException(422, f"'{nombre}' debe ser numérico")
     if tipo == "booleano" and not isinstance(valor, bool):
         raise HTTPException(422, f"'{nombre}' debe ser verdadero o falso")
-    if tipo == "seleccion" and campo.get("opciones") and valor not in campo["opciones"]:
-        raise HTTPException(
-            422, f"'{nombre}' debe ser uno de: {', '.join(campo['opciones'])}"
-        )
+    if tipo == "fecha":
+        if not isinstance(valor, str):
+            raise HTTPException(422, f"'{nombre}': fecha no válida (AAAA-MM-DD)")
+        try:
+            date.fromisoformat(valor[:10])
+        except ValueError:
+            raise HTTPException(422, f"'{nombre}': fecha no válida (AAAA-MM-DD)") from None
+    if tipo in ("seleccion", "seleccion_multiple") and campo.get("opciones"):
+        permitidos = _valores_opciones(campo["opciones"])
+        if str(valor) not in permitidos:
+            raise HTTPException(
+                422, f"'{nombre}' debe ser uno de: {', '.join(permitidos)}"
+            )
