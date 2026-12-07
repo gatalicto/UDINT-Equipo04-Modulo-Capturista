@@ -58,8 +58,11 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
   const [recarga, setRecarga] = useState(0)
   const q = usarDemora(filtros.q)
 
-  const esCapturista = rolActual() === 'CAPTURISTA'
-  const puedeEditar = esCapturista && caso && caso.estatus !== 'CERRADO'
+  const rolGeneral = rolActual()
+  const esAdmin = rolGeneral === 'ADMINISTRADOR'
+  const esCapturistaEnCaso = Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
+  const casoBloqueado = caso?.estatus === 'CERRADO' || caso?.estatus === 'EN PAUSA'
+  const puedeEditar = Boolean(caso && !casoBloqueado && (esAdmin || esCapturistaEnCaso))
 
   useEffect(() => {
     setError('')
@@ -128,7 +131,12 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
             </div>
             <h1 className="mt-1.5 text-2xl font-semibold text-slate-100">{caso.titulo}</h1>
             <p className="mt-1 text-sm text-slate-400">
-              {caso.categoria_delito} · Tu rol: {caso.roles_en_caso.join(', ').toLowerCase()}
+              {caso.categoria_delito} · Tu rol:{' '}
+              {caso.roles_en_caso?.length
+                ? caso.roles_en_caso.join(', ').toLowerCase()
+                : esAdmin
+                ? 'administrador global'
+                : 'solo lectura'}
             </p>
           </div>
           {puedeEditar && (
@@ -137,14 +145,14 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
             </Boton>
           )}
         </div>
-        {caso.estatus === 'CERRADO' && (
+        {casoBloqueado && (
           <p className="mt-3 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400">
-            El caso está cerrado: puedes consultar su evidencia, pero ya no admite cambios.
+            El caso está {caso.estatus.toLowerCase()}: puedes consultar su evidencia, pero ya no admite cambios.
           </p>
         )}
-        {esCapturista === false && (
+        {!casoBloqueado && !puedeEditar && (
           <p className="mt-3 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400">
-            Modo de solo lectura: solo el rol Capturista registra o modifica evidencia.
+            Modo de solo lectura: necesitas asignación activa como Capturista en este caso para registrar o modificar evidencia.
           </p>
         )}
       </div>
