@@ -102,7 +102,7 @@ def obtener_usuario_actual(
         )
 
     servicio = None
-    if x_api_key:
+    if x_api_key is not None:  # una cabecera vacía también es consulta delegada
         ruta = getattr(request.scope.get("route"), "path", "")
         if request.method != "GET" or ruta not in RUTAS_DELEGADAS:
             raise HTTPException(
@@ -142,13 +142,22 @@ def asignacion_activa(
     return consulta.first() is not None
 
 
+def rol_compatible(usuario: UsuarioActual) -> bool:
+    """Defensa adicional para quien reutilice estas funciones en sus routers."""
+    return usuario.rol in ROLES_CON_ACCESO
+
+
 def puede_leer(db: Session, usuario: UsuarioActual, id_caso: int) -> bool:
+    if not rol_compatible(usuario):
+        return False
     return usuario.es_admin or asignacion_activa(db, id_caso, usuario.id_usuario)
 
 
 def puede_escribir(db: Session, usuario: UsuarioActual, caso: Caso) -> bool:
     """Permiso y estatus juntos (para mostrar u ocultar controles en la interfaz)."""
-    if usuario.servicio or caso.estatus not in ESTATUS_ESCRITURA:
+    if not rol_compatible(usuario) or usuario.servicio:
+        return False
+    if caso.estatus not in ESTATUS_ESCRITURA:
         return False
     return usuario.es_admin or asignacion_activa(
         db, caso.id_caso, usuario.id_usuario, "CAPTURISTA"
@@ -165,6 +174,10 @@ def verificar_lectura(db: Session, usuario: UsuarioActual, id_caso: int) -> Caso
 def verificar_escritura(db: Session, usuario: UsuarioActual, id_caso: int) -> Caso:
     """ADMINISTRADOR o capturista asignado, y solo en casos que admiten cambios."""
     caso = obtener_caso(db, id_caso)
+    if not rol_compatible(usuario):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "El rol no puede modificar evidencias"
+        )
     if usuario.servicio:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Las API Keys del módulo son de solo lectura"

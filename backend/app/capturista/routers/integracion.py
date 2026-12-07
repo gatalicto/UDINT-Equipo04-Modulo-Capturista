@@ -1,17 +1,19 @@
-"""API que el Módulo Capturista PROVEE a otros equipos (sección 4).
+"""Endpoints de integración del Módulo Capturista.
 
-* Eq. 3 (Administración de casos): resumen de evidencia por caso.
-* Eq. 8 (Reportes): estadísticas de captura (mismo formato que su mock).
-* Eq. 5, 9 y 10 leen la evidencia con el JWT del usuario (y, si son un
-  servicio, su X-API-Key con alcance evidencias:leer); se aplican los
-  permisos del usuario. El Eq. 7 y el Eq. 8 leen las tablas con SQL propio.
+* Resumen por caso: lo consume el Eq. 3 (Administración de casos). La
+  integración con el Eq. 10 quedó pospuesta por acuerdo.
+* Estadísticas globales de captura: solo ADMINISTRADOR, para uso interno.
+  El Eq. 8 y el Eq. 7 ya no usan este endpoint: consultan nuestras tablas
+  directamente con SQL propio.
+* El Eq. 9 lee el listado y el detalle de evidencias con JWT + X-API-Key
+  (ver seguridad.py), no estos endpoints.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text, bindparam
 from sqlalchemy.orm import Session, aliased
 
 from app.capturista.config import config
@@ -40,7 +42,11 @@ def resumen_evidencia_caso(
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    """Resumen de evidencia por caso (Eq. 3 y Eq. 10), sin archivos ni atributos."""
+    """Resumen de evidencia por caso para el Eq. 3, sin archivos ni atributos.
+
+    Las relaciones solo cuentan si están activas y sus dos extremos son
+    evidencias activas de este mismo expediente.
+    """
     caso = verificar_lectura(db, usuario, id_caso)
     activas = (Evidencia.id_caso == id_caso, Evidencia.activo.is_(True))
     por_tipo = (
@@ -72,6 +78,7 @@ def resumen_evidencia_caso(
         .filter(
             RelacionEvidencia.activo.is_(True),
             origen.id_caso == id_caso,
+            destino.id_caso == id_caso,
             origen.activo.is_(True),
             destino.activo.is_(True),
         )
@@ -97,6 +104,28 @@ def resumen_evidencia_caso(
             ],
         }
     )
+
+
+def nombres_de_usuarios(db: Session, ids: set[int]) -> dict[int, str]:
+    """Nombre desde la tabla ``usuarios`` del Eq. 2, sin duplicar su modelo.
+
+    Si la tabla no tiene la columna ``nombre`` (p. ej. el esquema mínimo de
+    las pruebas) o el usuario no existe, se usa "Usuario #id".
+    """
+    nombres = {i: f"Usuario #{i}" for i in ids}
+    if not ids:
+        return nombres
+    columnas = {c["name"] for c in inspect(db.get_bind()).get_columns("usuarios")}
+    if "nombre" not in columnas:
+        return nombres
+    filas = db.execute(
+        text(
+            "SELECT id_usuario, nombre FROM usuarios WHERE id_usuario IN :ids"
+        ).bindparams(bindparam("ids", expanding=True)),
+        {"ids": sorted(ids)},
+    )
+    nombres.update({fila.id_usuario: fila.nombre for fila in filas if fila.nombre})
+    return nombres
 
 
 @router.get("/estadisticas")
@@ -184,6 +213,7 @@ def estadisticas_evidencia(
         .order_by(func.count(ArchivoEvidencia.id_archivo).desc())
         .all()
     )
+    nombres = nombres_de_usuarios(db, set(capturas) | set(con_archivo))
     usuarios = sorted(
         set(capturas) | set(con_archivo),
         key=lambda u: (capturas.get(u, 0), con_archivo.get(u, 0)),
@@ -200,7 +230,7 @@ def estadisticas_evidencia(
             "por_capturista": [
                 {
                     "id_capturista": id_usuario,
-                    "nombre": f"Capturista #{id_usuario}",
+                    "nombre": nombres[id_usuario],
                     "capturas": capturas.get(id_usuario, 0),
                     "archivos_sha256": con_archivo.get(id_usuario, 0),
                 }

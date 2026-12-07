@@ -1,0 +1,53 @@
+Base: PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu
+
+== Autenticación (auth_jwt.py del Eq. 1, JWT_AUTH_ENABLED=true) ==
+[OK ] Sin token                                                            GET    /casos-asignados                           esperado 401 obtenido 401
+[OK ] Solo cabeceras de desarrollo X-Dev-*                                 GET    /casos-asignados                           esperado 401 obtenido 401
+[OK ] Rol general INVESTIGADOR (no existe como rol general)                GET    /casos-asignados                           esperado 403 obtenido 403
+[OK ] Rol general SERVICIO                                                 GET    /casos-asignados                           esperado 403 obtenido 403
+[OK ] CONSULTOR aunque tenga asignación (usuario 3, caso 3)                GET    /casos/3/evidencias                        esperado 403 obtenido 403
+
+== Lectura y escritura por asignación y estatus ==
+[OK ] Capturista: casos asignados                                          GET    /casos-asignados                           esperado 200 obtenido 200
+      [('UDINT-2026-0001', ['CAPTURISTA'], 'EN INVESTIGACION', True), ('UDINT-2026-0003', ['INVESTIGADOR'], 'EN INVESTIGACION', False), ('UDINT-2026-0005', ['INVESTIGADOR'], 'CERRADO', False)]
+[OK ] Administrador: ve todos los casos                                    GET    /casos-asignados                           esperado 200 obtenido 200
+      casos visibles: 5
+[OK ] Filtro de estatus no válido                                          GET    /casos-asignados?estatus=TERMINADO         esperado 422 obtenido 422
+[OK ] Investigador contextual lee (usuario 2, caso 3)                      GET    /casos/3/evidencias                        esperado 200 obtenido 200
+[OK ] Investigador contextual no captura (caso 3)                          POST   /casos/3/evidencias                        esperado 403 obtenido 403
+[OK ] Sin asignación no lee (usuario 2, caso 2)                            GET    /casos/2/evidencias                        esperado 403 obtenido 403
+[OK ] Capturista asignado captura (caso 1)                                 POST   /casos/1/evidencias                        esperado 201 obtenido 201
+[OK ] Capturista sube archivo con SHA-256                                  POST   /evidencias/9/archivos                     esperado 201 obtenido 201
+[OK ] Admin captura sin asignación (caso 2, ABIERTO)                       POST   /casos/2/evidencias                        esperado 201 obtenido 201
+[OK ] EN PAUSA: admin no escribe (caso 4)                                  POST   /casos/4/evidencias                        esperado 409 obtenido 409
+[OK ] CERRADO: admin no escribe (caso 5)                                   POST   /casos/5/evidencias                        esperado 409 obtenido 409
+[OK ] EN PAUSA: admin sí lee (caso 4)                                      GET    /casos/4/evidencias                        esperado 200 obtenido 200
+
+== Consultas delegadas del Eq. 9 (JWT + X-API-Key) ==
+[OK ] Clave vacía                                                          GET    /casos/1/evidencias                        esperado 401 obtenido 401
+[OK ] Clave inexistente                                                    GET    /casos/1/evidencias                        esperado 403 obtenido 403
+[OK ] Clave válida: listado de caso asignado                               GET    /casos/1/evidencias                        esperado 200 obtenido 200
+[OK ] Clave válida: detalle de evidencia                                   GET    /evidencias/9                              esperado 200 obtenido 200
+[OK ] Clave válida: caso no asignado                                       GET    /casos/2/evidencias                        esperado 403 obtenido 403
+[OK ] Clave válida + admin: caso no asignado                               GET    /casos/2/evidencias                        esperado 200 obtenido 200
+[OK ] Clave válida: ruta no permitida                                      GET    /archivos/3/descarga                       esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /archivos/3/verificacion                   esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /evidencias/9/custodia                     esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /estadisticas                              esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /casos/1/grafo                             esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /casos/1/resumen                           esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /casos-asignados                           esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /tipos-entidad                             esperado 403 obtenido 403
+[OK ] Clave válida: ruta no permitida                                      GET    /etiquetas                                 esperado 403 obtenido 403
+[OK ] Clave válida: escritura                                              POST   /casos/1/evidencias                        esperado 403 obtenido 403
+
+== Integración ==
+[OK ] Resumen del caso 1 (Eq. 3)                                           GET    /casos/1/resumen                           esperado 200 obtenido 200
+      {'numero_caso': 'UDINT-2026-0001', 'estatus': 'EN INVESTIGACION', 'admite_captura': True, 'total_evidencias': 4, 'total_archivos': 2, 'total_relaciones': 1}
+[OK ] Estadísticas de hoy (solo admin)                                     GET    /estadisticas?desde=2026-12-06&hasta=2026-12-06 esperado 200 obtenido 200
+      por_capturista: [{'id_capturista': 2, 'nombre': 'Investigador Prueba', 'capturas': 6, 'archivos_sha256': 3}, {'id_capturista': 3, 'nombre': 'Capturista Prueba', 'capturas': 3, 'archivos_sha256': 0}, {'id_capturista': 1, 'nombre': 'Administrador Inicial', 'capturas': 1, 'archivos_sha256': 0}]
+[OK ] Estadísticas: capturista                                             GET    /estadisticas                              esperado 403 obtenido 403
+[OK ] Estadísticas: rango invertido                                        GET    /estadisticas?desde=2026-12-07&hasta=2026-12-01 esperado 422 obtenido 422
+[OK ] Eq. 8 lee nuestras tablas (su endpoint)                              GET    /api/v1/reportes/estadisticas/evidencias   esperado 200 obtenido 200
+
+Resultado: 38 de 38 comprobaciones correctas

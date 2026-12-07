@@ -1,0 +1,13 @@
+# Migraciones aplicadas en el orden del docker-compose (2026-12-06 22:20 CST)
+OK 01 ./V202611160001__eq02_usuarios_provisional.sql
+OK 02 ./V202611160002__eq01_bitacora_auditoria.sql
+OK 03 ./V202611160003__eq03_casos.sql
+OK 04 ./V202611160004__eq03_asignaciones_caso.sql
+OK 05 ./V202611160005__eq03_historial_estatus_caso.sql
+OK 06 ./V202611250001__eq08_historial_reportes.sql
+OK 07 ./V202612010001__eq06_herramientas_referencias.sql
+OK 08 ./V202611250401__eq04_capturista_evidencias.sql
+OK 09 ./database/migrations/e10_tablas_chatbots.sql
+OK 10 ./V202612050701__eq07_consultor.sql
+OK 11 ./V202612060901__eq09_modulo_ia.sql
+OK 12 ./seed_datos_prueba.sql

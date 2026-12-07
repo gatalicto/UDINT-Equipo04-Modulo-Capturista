@@ -4,7 +4,9 @@ Las variables se definen antes de importar la aplicación porque la
 configuración se lee al iniciar.
 """
 
+import hashlib
 import os
+from datetime import datetime, timezone
 import tempfile
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
@@ -14,7 +16,7 @@ os.environ["PLANTILLAS_URL"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import create_engine, event, text  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
@@ -45,12 +47,59 @@ ADMIN = {"X-Dev-User-Id": "1", "X-Dev-Rol": "ADMINISTRADOR"}
 API_KEY_DEV = {"X-API-Key": auth_jwt.DEV_SERVICE_API_KEY}
 
 
+# Claves de servicio ficticias (tabla credenciales_servicio del Eq. 2)
+CLAVE_EQ9 = "clave-ficticia-eq9-pruebas"
+CLAVE_OTRO_ALCANCE = "clave-ficticia-reportes"
+CLAVE_INACTIVA = "clave-ficticia-inactiva"
+
+
+def _credenciales_servicio(engine):
+    with engine.begin() as con:
+        con.execute(text("""
+                CREATE TABLE credenciales_servicio (
+                    id_credencial INTEGER PRIMARY KEY,
+                    nombre TEXT, alcance TEXT, activa BOOLEAN,
+                    hash_clave TEXT, expira_en TIMESTAMP
+                )
+                """))
+        for i, (clave, alcance, activa) in enumerate(
+            [
+                (CLAVE_EQ9, "evidencias:leer", True),
+                (CLAVE_OTRO_ALCANCE, "reportes:leer", True),
+                (CLAVE_INACTIVA, "evidencias:leer", False),
+            ],
+            start=1,
+        ):
+            con.execute(
+                text(
+                    "INSERT INTO credenciales_servicio VALUES "
+                    "(:i, :n, :a, :act, :h, NULL)"
+                ),
+                {
+                    "i": i,
+                    "n": f"servicio-{i}",
+                    "a": alcance,
+                    "act": activa,
+                    "h": hashlib.sha256(clave.encode()).hexdigest(),
+                },
+            )
+
+
 @pytest.fixture()
 def sesion_bd():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+    # SQLite no tiene NOW(); auth_jwt.requerir_api_key lo usa en su consulta.
+    event.listen(
+        engine,
+        "connect",
+        lambda con, _: con.create_function(
+            "NOW", 0, lambda: datetime.now(timezone.utc).isoformat(" ")
+        ),
+    )
     Base.metadata.create_all(bind=engine)
+    _credenciales_servicio(engine)
     Sesion = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     with Sesion() as db:
         for tipo in tipos_de_migracion():

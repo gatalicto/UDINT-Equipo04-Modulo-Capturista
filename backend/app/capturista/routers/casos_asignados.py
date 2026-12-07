@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import HTTPException, APIRouter, Depends, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -61,7 +61,12 @@ def listar_casos_asignados(
                 AsignacionCaso.activo.is_(True),
             )
         )
-    if estatus and estatus.upper() in ESTATUS:
+    if estatus is not None:
+        if estatus.upper() not in ESTATUS:
+            raise HTTPException(
+                422,
+                "Estatus no válido. Use: " + ", ".join(sorted(ESTATUS)),
+            )
         consulta = consulta.filter(Caso.estatus == estatus.upper())
     if q:
         patron = q.strip().lower()

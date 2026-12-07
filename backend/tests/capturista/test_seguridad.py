@@ -4,6 +4,9 @@ import time
 
 from app.capturista.seguridad import crear_jwt
 from capturista.conftest import (
+    CLAVE_EQ9,
+    CLAVE_INACTIVA,
+    CLAVE_OTRO_ALCANCE,
     ADMIN,
     API_KEY_DEV,
     CAPTURISTA,
@@ -198,25 +201,6 @@ def test_roles_generales_validos(cliente):
         assert r.status_code == 403
 
 
-def test_api_key_invalida_es_rechazada(cliente, monkeypatch):
-    from app import auth_jwt
-
-    class _Vacia:
-        def mappings(self):
-            return self
-
-        def first(self):
-            return None
-
-    monkeypatch.setattr(
-        "sqlalchemy.orm.Session.execute", lambda *a, **k: _Vacia(), raising=True
-    )
-    r = cliente.get(
-        EVIDENCIAS.format(1), headers={"X-API-Key": "clave-falsa", **INVESTIGADOR}
-    )
-    assert r.status_code == 403
-
-
 def test_casos_asignados_indica_si_puede_capturar(cliente):
     casos = {
         c["id_caso"]: c
@@ -247,3 +231,164 @@ def test_estadisticas_solo_administrador(cliente):
             cliente.get("/api/v1/capturista/estadisticas", headers=sesion).status_code
             == 403
         )
+
+
+# ---- Segunda revisión de Héctor: consultas delegadas y roles compatibles ----
+
+BASE = "/api/v1/capturista"
+
+
+def test_api_key_vacia_o_invalida_no_da_acceso(cliente, jwt_obligatorio):
+    from app.capturista.seguridad import crear_jwt
+
+    token = {
+        "Authorization": "Bearer "
+        + crear_jwt({"id_usuario": 2, "rol": "CAPTURISTA"}, SECRETO)
+    }
+    urls = [EVIDENCIAS.format(1), f"{BASE}/evidencias/1"]
+    for clave in ("", "   ", "clave-que-no-existe", CLAVE_INACTIVA, CLAVE_OTRO_ALCANCE):
+        for url in urls:
+            r = cliente.get(url, headers={**token, "X-API-Key": clave})
+            assert r.status_code in (401, 403), (clave, url, r.status_code)
+    # La misma sesión sin cabecera X-API-Key sí entra (control)
+    assert cliente.get(urls[0], headers=token).status_code == 200
+
+
+def test_api_key_valida_solo_lista_y_detalle(cliente, crear, monkeypatch):
+    import io
+
+    from app import auth_jwt
+    from app.capturista.seguridad import crear_jwt
+    from app.capturista.semilla import png_demo
+
+    id_ev = crear("IMAGEN", {"titulo": "Captura ficticia"})
+    otra = crear()
+    monkeypatch.setattr(auth_jwt, "JWT_AUTH_ENABLED", True)
+    archivo = cliente.post(
+        f"{BASE}/evidencias/{id_ev}/archivos",
+        files={"archivo": ("captura.png", io.BytesIO(png_demo()), "image/png")},
+        headers={
+            "Authorization": "Bearer "
+            + crear_jwt({"id_usuario": 2, "rol": "CAPTURISTA"}, SECRETO)
+        },
+    ).json()["data"]["id_archivo"]
+    for rol, id_usuario in (("CAPTURISTA", 2), ("ADMINISTRADOR", 1)):
+        delegada = {
+            "Authorization": "Bearer "
+            + crear_jwt({"id_usuario": id_usuario, "rol": rol}, SECRETO),
+            "X-API-Key": CLAVE_EQ9,
+        }
+        assert cliente.get(EVIDENCIAS.format(1), headers=delegada).status_code == 200
+        assert (
+            cliente.get(f"{BASE}/evidencias/{id_ev}", headers=delegada).status_code
+            == 200
+        )
+        lecturas = [
+            f"/archivos/{archivo}/descarga",
+            f"/archivos/{archivo}/verificacion",
+            f"/evidencias/{id_ev}/custodia",
+            "/estadisticas",
+            "/casos/1/grafo",
+            "/casos/1/resumen",
+            "/casos-asignados",
+            "/tipos-entidad",
+            "/tipos-relacion",
+            "/etiquetas",
+        ]
+        for ruta in lecturas:
+            r = cliente.get(BASE + ruta, headers=delegada)
+            assert r.status_code == 403, (rol, ruta, r.status_code)
+        escrituras = [
+            ("post", "/casos/1/evidencias", {"json": datos_evidencia()}),
+            ("put", f"/evidencias/{id_ev}", {"json": datos_evidencia()}),
+            (
+                "patch",
+                f"/evidencias/{id_ev}/baja",
+                {"json": {"motivo": "Prueba de baja"}},
+            ),
+            (
+                "post",
+                f"/evidencias/{id_ev}/relaciones",
+                {"json": {"id_evidencia_destino": otra, "tipo_relacion": "USA_CORREO"}},
+            ),
+            ("patch", "/relaciones/1/baja", {"json": {"motivo": "Prueba de baja"}}),
+            ("post", f"/evidencias/{id_ev}/etiquetas", {"json": {"nombre": "fraude"}}),
+            ("delete", f"/evidencias/{id_ev}/etiquetas/1", {}),
+            (
+                "post",
+                f"/evidencias/{id_ev}/archivos",
+                {"files": {"archivo": ("a.png", io.BytesIO(png_demo()), "image/png")}},
+            ),
+        ]
+        for metodo, ruta, extra in escrituras:
+            r = getattr(cliente, metodo)(BASE + ruta, headers=delegada, **extra)
+            assert r.status_code == 403, (rol, metodo, ruta, r.status_code)
+
+
+def test_api_key_valida_respeta_asignaciones(cliente, jwt_obligatorio):
+    from app.capturista.seguridad import crear_jwt
+
+    otro = {
+        "Authorization": "Bearer "
+        + crear_jwt({"id_usuario": 3, "rol": "CAPTURISTA"}, SECRETO)
+    }
+    id_ev = cliente.post(
+        EVIDENCIAS.format(3), json=datos_evidencia(), headers=otro
+    ).json()["data"]["id_evidencia"]
+
+    def delegada(id_usuario, rol):
+        return {
+            "Authorization": "Bearer "
+            + crear_jwt({"id_usuario": id_usuario, "rol": rol}, SECRETO),
+            "X-API-Key": CLAVE_EQ9,
+        }
+
+    # El usuario 2 no tiene asignado el caso 3: ni listado ni detalle
+    assert (
+        cliente.get(EVIDENCIAS.format(3), headers=delegada(2, "CAPTURISTA")).status_code
+        == 403
+    )
+    assert (
+        cliente.get(
+            f"{BASE}/evidencias/{id_ev}", headers=delegada(2, "CAPTURISTA")
+        ).status_code
+        == 403
+    )
+    # El administrador sí, aunque no tenga asignación
+    assert (
+        cliente.get(
+            EVIDENCIAS.format(3), headers=delegada(1, "ADMINISTRADOR")
+        ).status_code
+        == 200
+    )
+    assert (
+        cliente.get(
+            f"{BASE}/evidencias/{id_ev}", headers=delegada(1, "ADMINISTRADOR")
+        ).status_code
+        == 200
+    )
+
+
+def test_funciones_de_permiso_rechazan_roles_no_compatibles(sesion_bd):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.capturista.seguridad import (
+        UsuarioActual,
+        puede_escribir,
+        puede_leer,
+        verificar_escritura,
+    )
+    from app.capturista.models import Caso
+
+    with sesion_bd() as db:
+        caso = db.get(Caso, 1)
+        for rol in ("CONSULTOR", "INVESTIGADOR", "SERVICIO", ""):
+            # El usuario 2 tiene asignación CAPTURISTA en el caso 1
+            usuario = UsuarioActual(id_usuario=2, rol=rol)
+            assert not puede_leer(db, usuario, 1)
+            assert not puede_escribir(db, usuario, caso)
+            with pytest.raises(HTTPException) as error:
+                verificar_escritura(db, usuario, 1)
+            assert error.value.status_code == 403
+        assert puede_escribir(db, UsuarioActual(id_usuario=2, rol="CAPTURISTA"), caso)

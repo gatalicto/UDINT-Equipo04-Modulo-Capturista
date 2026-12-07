@@ -50,7 +50,7 @@ def test_estadisticas_con_formato_del_equipo_8(cliente, crear):
     capturista = body["data"]["por_capturista"][0]
     assert capturista == {
         "id_capturista": 2,
-        "nombre": "Capturista #2",
+        "nombre": "Usuario #2",
         "capturas": 2,
         "archivos_sha256": 1,
     }
@@ -154,3 +154,35 @@ def test_estadisticas_validan_y_respetan_rango_de_fechas(cliente, crear):
         headers=ADMIN,
     )
     assert r.status_code == 422
+
+
+def test_resumen_no_cuenta_relaciones_con_evidencias_de_otro_caso(
+    cliente, crear, sesion_bd
+):
+    from capturista.conftest import ADMIN
+    from app.capturista.models import RelacionEvidencia
+
+    propia = crear()
+    ajena = crear(caso=2)  # el usuario 2 también captura en el caso 2
+    with sesion_bd() as db:  # la API no lo permite; se simula un dato inconsistente
+        db.add(
+            RelacionEvidencia(
+                id_evidencia_origen=propia,
+                id_evidencia_destino=ajena,
+                tipo_relacion="USA_CORREO",
+                id_usuario=2,
+                activo=True,
+            )
+        )
+        db.commit()
+    resumen = cliente.get(f"{BASE}/casos/1/resumen", headers=ADMIN).json()["data"]
+    assert resumen["total_relaciones"] == 0
+
+
+def test_estadisticas_usan_nombre_de_usuario_o_respaldo(cliente, crear):
+    from capturista.conftest import ADMIN
+
+    crear()
+    stats = cliente.get(f"{BASE}/estadisticas", headers=ADMIN).json()["data"]
+    # En SQLite la tabla usuarios no tiene nombre: se usa el respaldo
+    assert stats["por_capturista"][0]["nombre"] == "Usuario #2"
