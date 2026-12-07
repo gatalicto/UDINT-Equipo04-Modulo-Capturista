@@ -2,9 +2,11 @@ import { UserCog } from 'lucide-react'
 import { guardarSesionDev, sesionDev, tokenSesion } from '../lib/sesion.js'
 
 const PERFILES = [
+  { idUsuario: '1', rol: 'ADMINISTRADOR', nombre: 'Administrador #1' },
   { idUsuario: '2', rol: 'CAPTURISTA', nombre: 'Capturista #2' },
   { idUsuario: '3', rol: 'CAPTURISTA', nombre: 'Capturista #3' },
-  { idUsuario: '4', rol: 'INVESTIGADOR', nombre: 'Investigador #4 (solo lectura)' },
+  { idUsuario: '4', rol: 'CAPTURISTA', nombre: 'Usuario #4 (Investigador en caso)' },
+  { idUsuario: '5', rol: 'CONSULTOR', nombre: 'Consultor #5 (sin acceso)' },
 ]
 
 // Solo visible mientras el Equipo 2 no entrega el inicio de sesión (sin JWT).
