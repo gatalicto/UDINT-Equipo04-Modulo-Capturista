@@ -1,0 +1,11 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+# Equipo 4: archivos de evidencia (nunca al repositorio)
+almacen_evidencias/
+*.db
