@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Archive,
   Download,
@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { api, descargarArchivo } from '../api/cliente.js'
+import { MAX_MB_ARCHIVO, api, descargarArchivo } from '../api/cliente.js'
 import { fechaHora, tamano } from '../lib/formato.js'
 import { TIPOS_MONO, estiloTipo } from '../lib/tipos.js'
 import FormularioEvidencia from './FormularioEvidencia.jsx'
@@ -50,7 +50,6 @@ function valorLegible(valor) {
   return String(valor)
 }
 
-// Muestra los cambios de atributos campo por campo (atributos.compania)
 function cambiosLegibles(anteriores, nuevos) {
   const antes = { ...(anteriores ?? {}) }
   const despues = { ...(nuevos ?? {}) }
@@ -118,7 +117,16 @@ function ConMotivo({ titulo, descripcion, accion, onConfirmar, onCerrar }) {
   )
 }
 
-export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, evidenciasCaso, onCambio, onCerrar, onAbrir }) {
+export default function PanelEvidencia({
+  idEvidencia,
+  idCaso,
+  tipos,
+  puedeEditar,
+  evidenciasCaso,
+  onCambio,
+  onCerrar,
+  onAbrir,
+}) {
   const avisar = useAviso()
   const [ev, setEv] = useState(null)
   const [error, setError] = useState('')
@@ -133,35 +141,101 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
   const [subiendo, setSubiendo] = useState(false)
   const [nuevaEtiqueta, setNuevaEtiqueta] = useState({ nombre: '', color: 'cyan' })
   const [nuevaRelacion, setNuevaRelacion] = useState({ id_evidencia_destino: '', tipo_relacion: '', descripcion: '' })
+  const [busquedaDestino, setBusquedaDestino] = useState('')
+  const [destinosRemotos, setDestinosRemotos] = useState([])
 
-  const cargar = useCallback(async () => {
-    try {
-      setEv(await api.evidencia(idEvidencia))
-      setCustodia(null)
-      setErrorCustodia('')
-    } catch (e) {
-      setError(e.message)
-    }
-  }, [idEvidencia])
+  const evReqRef = useRef(0)
+  const custodiaReqRef = useRef(0)
+  const destinosReqRef = useRef(0)
 
+  const cargar = useCallback(
+    async (signal) => {
+      const reqId = ++evReqRef.current
+      try {
+        const datos = await api.evidencia(idEvidencia, { signal })
+        if (reqId !== evReqRef.current || signal?.aborted) return
+        setEv(datos)
+        setCustodia(null)
+        setErrorCustodia('')
+      } catch (e) {
+        if (e?.aborted || reqId !== evReqRef.current) return
+        setError(e.message)
+      }
+    },
+    [idEvidencia],
+  )
+
+  // Reiniciar completamente estados asociados al cambiar de evidencia y cancelar peticiones previas
   useEffect(() => {
+    custodiaReqRef.current += 1
+    const controller = new AbortController()
     setEv(null)
+    setError('')
+    setErrorCustodia('')
+    setCustodia(null)
+    setVerificaciones({})
+    setEditar(false)
+    setBaja(false)
+    setQuitarRelacion(null)
+    setSubiendo(false)
+    setBusquedaDestino('')
+    setNuevaRelacion({ id_evidencia_destino: '', tipo_relacion: '', descripcion: '' })
     setPestana('datos')
-    cargar()
-  }, [cargar])
+    cargar(controller.signal)
+    return () => controller.abort()
+  }, [idEvidencia, cargar])
 
   useEffect(() => {
-    api.tiposRelacion().then(setTiposRelacion).catch(() => {})
+    const controller = new AbortController()
+    api
+      .tiposRelacion({ signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setTiposRelacion(Array.isArray(res) ? res : [])
+      })
+      .catch(() => {})
+    return () => controller.abort()
   }, [])
 
+  // Cargar custodia bajo demanda con control de vigencia
   useEffect(() => {
-    if (pestana === 'custodia' && custodia === null && !errorCustodia) {
-      api
-        .custodia(idEvidencia)
-        .then((m) => setCustodia(m.reverse()))
-        .catch((e) => setErrorCustodia(e.message))
-    }
+    if (pestana !== 'custodia' || custodia !== null || errorCustodia) return
+    const reqId = ++custodiaReqRef.current
+    const controller = new AbortController()
+
+    api
+      .custodia(idEvidencia, { signal: controller.signal })
+      .then((m) => {
+        if (reqId !== custodiaReqRef.current || controller.signal.aborted) return
+        setCustodia(Array.isArray(m) ? [...m].reverse() : [])
+      })
+      .catch((e) => {
+        if (e?.aborted || reqId !== custodiaReqRef.current) return
+        setErrorCustodia(e.message)
+      })
+
+    return () => controller.abort()
   }, [pestana, custodia, errorCustodia, idEvidencia])
+
+  // Consultar posibles destinos de relación en todo el caso sin limitarse a las primeras 100 evidencias
+  useEffect(() => {
+    if (!editable || pestana !== 'relaciones' || !idCaso) return
+    const reqId = ++destinosReqRef.current
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      api
+        .evidencias(idCaso, { q: busquedaDestino.trim(), limit: 50 }, { signal: controller.signal })
+        .then((res) => {
+          if (reqId !== destinosReqRef.current || controller.signal.aborted) return
+          setDestinosRemotos(Array.isArray(res?.items) ? res.items : [])
+        })
+        .catch(() => {})
+    }, 250)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [pestana, idCaso, busquedaDestino, idEvidencia])
 
   async function despuesDeCambio(mensaje) {
     if (mensaje) avisar(mensaje)
@@ -190,15 +264,22 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
 
   const tipoVigente = tipos.find((t) => t.clave === ev.tipo.clave)
   const definicionMostrar = ev.plantilla_historica || ev.definicion_plantilla || tipoVigente
-  const camposDefinidos = definicionMostrar?.campos ?? []
-  const nombresDefinidos = new Set(camposDefinidos.map((c) => c.nombre))
+  const camposDefinidos = (definicionMostrar?.campos ?? []).filter((c) => !c.oculto && !c.hidden)
+  const nombresDefinidos = new Set((definicionMostrar?.campos ?? []).map((c) => c.nombre))
   const atributosHistoricosExtra = Object.entries(ev.atributos ?? {}).filter(
     ([k]) => k !== '_plantilla' && !nombresDefinidos.has(k),
   )
 
   const { icono: Icono, color } = estiloTipo(ev.tipo.clave)
   const editable = puedeEditar && ev.activo
-  const candidatos = evidenciasCaso.filter((e) => e.id_evidencia !== ev.id_evidencia)
+
+  const mapaCandidatos = new Map()
+  ;[...(destinosRemotos ?? []), ...(evidenciasCaso ?? [])].forEach((item) => {
+    if (item && item.id_evidencia !== ev.id_evidencia) {
+      mapaCandidatos.set(item.id_evidencia, item)
+    }
+  })
+  const candidatos = Array.from(mapaCandidatos.values())
 
   return (
     <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-xl flex-col border-l border-slate-800 bg-slate-900 shadow-2xl" aria-label="Detalle de evidencia">
@@ -361,7 +442,9 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
             {editable && (
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950 px-4 py-6 text-sm text-slate-400 hover:border-cyan-600/60">
                 <Upload className="h-4 w-4 text-cyan-400" />
-                {subiendo ? 'Cargando y calculando SHA-256…' : 'Adjuntar archivo (PDF, imagen, Office, texto, máx. 20 MB)'}
+                {subiendo
+                  ? 'Cargando y calculando SHA-256…'
+                  : `Adjuntar archivo (PDF, imagen, Office, texto, máx. ${MAX_MB_ARCHIVO} MB)`}
                 <input
                   type="file"
                   className="sr-only"
@@ -429,12 +512,22 @@ export default function PanelEvidencia({ idEvidencia, tipos, puedeEditar, eviden
                     </datalist>
                   </div>
                   <div>
+                    <label htmlFor="rel-buscar" className={claseEtiquetaCampo}>Filtrar entidad destino</label>
+                    <input
+                      id="rel-buscar"
+                      className={claseInput}
+                      placeholder="Buscar en todo el caso…"
+                      value={busquedaDestino}
+                      onChange={(e) => setBusquedaDestino(e.target.value)}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="rel-destino" className={claseEtiquetaCampo}>Entidad relacionada</label>
                     <select id="rel-destino" required className={claseInput} value={nuevaRelacion.id_evidencia_destino} onChange={(e) => setNuevaRelacion({ ...nuevaRelacion, id_evidencia_destino: e.target.value })}>
                       <option value="">Selecciona…</option>
                       {candidatos.map((c) => (
                         <option key={c.id_evidencia} value={c.id_evidencia}>
-                          {c.tipo.nombre}: {c.valor_principal}
+                          #{c.id_evidencia} · {c.tipo.nombre}: {c.valor_principal}
                         </option>
                       ))}
                     </select>
