@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Briefcase, ChevronRight, Clock, FolderOpen, Inbox, Paperclip, RefreshCw, Search } from 'lucide-react'
 import { api } from '../api/cliente.js'
 import { BadgeEstatus, BadgePrioridad, Cargando, MensajeError, Vacio, claseInput } from '../components/ui.jsx'
@@ -18,17 +18,28 @@ export default function CasosAsignados({ onAbrir, version }) {
   const [estatus, setEstatus] = useState('')
   const [texto, setTexto] = useState('')
   const [recargar, setRecargar] = useState(0)
+  const reqIdRef = useRef(0)
 
   useEffect(() => {
-    let vigente = true
+    const reqId = ++reqIdRef.current
+    const controller = new AbortController()
+    setCasos(null)
     setError('')
+
     api
-      .casosAsignados()
-      .then((datos) => vigente && setCasos(datos))
-      .catch((e) => vigente && (setError(e.message), setCasos([])))
-    return () => {
-      vigente = false
-    }
+      .casosAsignados({}, { signal: controller.signal })
+      .then((datos) => {
+        if (reqId === reqIdRef.current && !controller.signal.aborted) {
+          setCasos(Array.isArray(datos) ? datos : [])
+        }
+      })
+      .catch((e) => {
+        if (e?.aborted || reqId !== reqIdRef.current) return
+        setError(e.message)
+        setCasos([])
+      })
+
+    return () => controller.abort()
   }, [recargar, version])
 
   const visibles = useMemo(() => {
