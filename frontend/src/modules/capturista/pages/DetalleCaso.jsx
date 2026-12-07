@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -30,7 +30,16 @@ import { rolActual } from '../lib/sesion.js'
 import { TIPOS_MONO, estiloTipo } from '../lib/tipos.js'
 
 const POR_PAGINA = 15
-const FILTROS_VACIOS = { q: '', tipo: '', etiqueta: '', desde: '', hasta: '', incluir_bajas: false }
+const FILTROS_VACIOS = {
+  q: '',
+  tipo: '',
+  etiqueta: '',
+  id_capturista: '',
+  con_archivo: '',
+  desde: '',
+  hasta: '',
+  incluir_bajas: false,
+}
 
 function usarDemora(valor, ms = 300) {
   const [demorado, setDemorado] = useState(valor)
@@ -41,13 +50,13 @@ function usarDemora(valor, ms = 300) {
   return demorado
 }
 
-export default function DetalleCaso({ idCaso, onVolver, version }) {
+export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolver, version }) {
   const [caso, setCaso] = useState(null)
   const [tipos, setTipos] = useState([])
   const [etiquetas, setEtiquetas] = useState([])
   const [resumen, setResumen] = useState(null)
   const [pagina, setPagina] = useState(null)
-  const [todas, setTodas] = useState([])
+  const [capturistasVistos, setCapturistasVistos] = useState([])
   const [grafo, setGrafo] = useState(null)
   const [vista, setVista] = useState('lista')
   const [filtros, setFiltros] = useState(FILTROS_VACIOS)
@@ -58,41 +67,136 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
   const [recarga, setRecarga] = useState(0)
   const q = usarDemora(filtros.q)
 
-  const rolGeneral = rolActual()
+  const casoReqRef = useRef(0)
+  const metaReqRef = useRef(0)
+  const paginaReqRef = useRef(0)
+
+  const rolGeneral = rolActual(perfilInstitucional)
   const esAdmin = rolGeneral === 'ADMINISTRADOR'
-  const esCapturistaEnCaso = Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
-  const casoBloqueado = caso?.estatus === 'CERRADO' || caso?.estatus === 'EN PAUSA'
-  const puedeEditar = Boolean(caso && !casoBloqueado && (esAdmin || esCapturistaEnCaso))
+  const esCapturistaAutorizado =
+    rolGeneral === 'CAPTURISTA' && Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
+  const admiteEscritura = ['ABIERTO', 'EN INVESTIGACION'].includes(caso?.estatus)
+  const puedeEditar = Boolean(
+    caso && (typeof caso.puede_capturar === 'boolean' ? caso.puede_capturar : admiteEscritura && (esAdmin || esCapturistaAutorizado)),
+  )
 
   useEffect(() => {
+    const reqId = ++casoReqRef.current
+    const controller = new AbortController()
+    setCaso(null)
+    setResumen(null)
+    setPagina(null)
+    setGrafo(null)
+    setCapturistasVistos([])
+    setSeleccion(null)
+    setNueva(false)
     setError('')
-    Promise.all([api.casosAsignados(), api.tiposEntidad()])
+
+    Promise.all([
+      api.casosAsignados({}, { signal: controller.signal }),
+      api.tiposEntidad({ signal: controller.signal }),
+    ])
       .then(([casos, listaTipos]) => {
-        const encontrado = casos.find((c) => c.id_caso === idCaso)
+        if (reqId !== casoReqRef.current || controller.signal.aborted) return
+        const encontrado = (Array.isArray(casos) ? casos : []).find((c) => c.id_caso === idCaso)
         if (!encontrado) setError('No tienes asignado este caso.')
         setCaso(encontrado ?? null)
-        setTipos(listaTipos)
+        setTipos(Array.isArray(listaTipos) ? listaTipos : [])
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        if (e?.aborted || reqId !== casoReqRef.current) return
+        setError(e.message)
+      })
+
+    return () => controller.abort()
   }, [idCaso, version])
 
   useEffect(() => {
     if (!caso) return
-    api.resumenCaso(idCaso).then(setResumen).catch(() => {})
-    api.etiquetas().then(setEtiquetas).catch(() => {})
-    api.evidencias(idCaso, { limit: 100 }).then((d) => setTodas(d.items)).catch(() => {})
-    api.grafo(idCaso).then(setGrafo).catch(() => {})
+    const reqId = ++metaReqRef.current
+    const controller = new AbortController()
+
+    api
+      .resumenCaso(idCaso, { signal: controller.signal })
+      .then((res) => {
+        if (reqId === metaReqRef.current && !controller.signal.aborted) setResumen(res)
+      })
+      .catch(() => {})
+
+    api
+      .etiquetas({ signal: controller.signal })
+      .then((res) => {
+        if (reqId === metaReqRef.current && !controller.signal.aborted) {
+          setEtiquetas(Array.isArray(res) ? res : [])
+        }
+      })
+      .catch(() => {})
+
+    api
+      .grafo(idCaso, { signal: controller.signal })
+      .then((res) => {
+        if (reqId === metaReqRef.current && !controller.signal.aborted) setGrafo(res)
+      })
+      .catch(() => {})
+
+    return () => controller.abort()
   }, [caso, idCaso, recarga])
 
   useEffect(() => {
     if (!caso) return
+    const reqId = ++paginaReqRef.current
+    const controller = new AbortController()
     setPagina(null)
+
     api
-      .evidencias(idCaso, { ...filtros, q, page: numPagina, limit: POR_PAGINA })
-      .then(setPagina)
-      .catch((e) => setError(e.message))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [caso, idCaso, q, filtros.tipo, filtros.etiqueta, filtros.desde, filtros.hasta, filtros.incluir_bajas, numPagina, recarga])
+      .evidencias(
+        idCaso,
+        {
+          q,
+          tipo: filtros.tipo,
+          etiqueta: filtros.etiqueta,
+          id_capturista: filtros.id_capturista,
+          con_archivo: filtros.con_archivo,
+          desde: filtros.desde,
+          hasta: filtros.hasta,
+          incluir_bajas: filtros.incluir_bajas,
+          page: numPagina,
+          limit: POR_PAGINA,
+        },
+        { signal: controller.signal },
+      )
+      .then((datos) => {
+        if (reqId !== paginaReqRef.current || controller.signal.aborted) return
+        setPagina(datos)
+        const idsPagina = (datos?.items ?? [])
+          .map((item) => item.id_capturista)
+          .filter((id) => id !== undefined && id !== null)
+        if (idsPagina.length > 0) {
+          setCapturistasVistos((prev) =>
+            [...new Set([...prev, ...idsPagina])].sort((a, b) => Number(a) - Number(b)),
+          )
+        }
+      })
+      .catch((e) => {
+        if (e?.aborted || reqId !== paginaReqRef.current) return
+        setError(e.message)
+      })
+
+    return () => controller.abort()
+  }, [
+    caso,
+    idCaso,
+    q,
+    filtros.tipo,
+    filtros.etiqueta,
+    filtros.id_capturista,
+    filtros.con_archivo,
+    filtros.desde,
+    filtros.hasta,
+    filtros.incluir_bajas,
+    numPagina,
+    recarga,
+  ])
 
   const refrescar = useCallback(() => setRecarga((n) => n + 1), [])
   const cambiarFiltro = (campo, valor) => {
@@ -145,14 +249,14 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
             </Boton>
           )}
         </div>
-        {casoBloqueado && (
+        {!admiteEscritura && (
           <p className="mt-3 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400">
             El caso está {caso.estatus.toLowerCase()}: puedes consultar su evidencia, pero ya no admite cambios.
           </p>
         )}
-        {!casoBloqueado && !puedeEditar && (
+        {admiteEscritura && !puedeEditar && (
           <p className="mt-3 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400">
-            Modo de solo lectura: necesitas asignación activa como Capturista en este caso para registrar o modificar evidencia.
+            Modo de solo lectura: se requiere rol general Capturista con asignación activa en el caso (o Administrador) para modificar evidencia.
           </p>
         )}
       </div>
@@ -196,13 +300,24 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input className={`${claseInput} pl-9`} placeholder="Buscar en valores, atributos, fuente, herramienta y notas" value={filtros.q} onChange={(e) => cambiarFiltro('q', e.target.value)} aria-label="Buscar evidencia" />
             </div>
-            <select className={`${claseInput} sm:w-48`} value={filtros.tipo} onChange={(e) => cambiarFiltro('tipo', e.target.value)} aria-label="Tipo de entidad">
+            <select className={`${claseInput} sm:w-44`} value={filtros.tipo} onChange={(e) => cambiarFiltro('tipo', e.target.value)} aria-label="Tipo de entidad">
               <option value="">Todos los tipos</option>
               {tipos.map((t) => <option key={t.clave} value={t.clave}>{t.nombre}</option>)}
             </select>
-            <select className={`${claseInput} sm:w-48`} value={filtros.etiqueta} onChange={(e) => cambiarFiltro('etiqueta', e.target.value)} aria-label="Etiqueta">
+            <select className={`${claseInput} sm:w-44`} value={filtros.etiqueta} onChange={(e) => cambiarFiltro('etiqueta', e.target.value)} aria-label="Etiqueta">
               <option value="">Todas las etiquetas</option>
               {etiquetas.map((e) => <option key={e.id_etiqueta} value={e.nombre}>#{e.nombre}</option>)}
+            </select>
+            <select className={`${claseInput} sm:w-44`} value={filtros.id_capturista} onChange={(e) => cambiarFiltro('id_capturista', e.target.value)} aria-label="Capturista">
+              <option value="">Todos los capturistas</option>
+              {capturistasVistos.map((idCap) => (
+                <option key={idCap} value={idCap}>Capturista #{idCap}</option>
+              ))}
+            </select>
+            <select className={`${claseInput} sm:w-40`} value={filtros.con_archivo} onChange={(e) => cambiarFiltro('con_archivo', e.target.value)} aria-label="Filtro de archivo">
+              <option value="">Con / sin archivo</option>
+              <option value="true">Con archivo</option>
+              <option value="false">Sin archivo</option>
             </select>
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-slate-500">Obtenida</span>
@@ -327,9 +442,10 @@ export default function DetalleCaso({ idCaso, onVolver, version }) {
       {seleccion && (
         <PanelEvidencia
           idEvidencia={seleccion}
+          idCaso={idCaso}
           tipos={tipos}
           puedeEditar={puedeEditar}
-          evidenciasCaso={todas}
+          evidenciasCaso={pagina?.items ?? []}
           onCambio={refrescar}
           onCerrar={() => setSeleccion(null)}
           onAbrir={setSeleccion}
