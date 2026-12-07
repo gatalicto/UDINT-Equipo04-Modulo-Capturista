@@ -33,6 +33,7 @@ class _Entrada(BaseModel):
 class EvidenciaCrear(_Entrada):
     id_tipo_entidad: Optional[int] = Field(None, gt=0)
     clave_tipo: Optional[CLAVES_TIPO] = None
+    plantilla_id: Optional[str] = Field(None, min_length=1, max_length=100)
     atributos: dict[str, Any]
     fuente: str = Field(..., min_length=3, max_length=300)
     herramienta: str = Field(..., min_length=2, max_length=150)
