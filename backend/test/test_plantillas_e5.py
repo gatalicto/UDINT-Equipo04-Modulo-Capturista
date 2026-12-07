@@ -85,7 +85,8 @@ def test_normalizacion_e5_a_catalogo_v03():
     assert norm["campos"][0]["tipo"] == "telefono"
     assert norm["campos"][0]["requerido"] is True
     assert norm["campos"][1]["tipo"] == "seleccion"
-    assert norm["campos"][1]["opciones"] == [
+    assert norm["campos"][1]["opciones"] == ["telcel", "att"]
+    assert norm["campos"][1]["opciones_detalle"] == [
         {"valor": "telcel", "etiqueta": "Telcel"},
         {"valor": "att", "etiqueta": "AT&T"},
     ]
@@ -155,3 +156,76 @@ def test_respaldo_local_en_catalogo_y_alta_si_e5_no_responde():
         alta = resolver_plantilla_creacion(tipo, "Bearer jwt-demo")
         assert alta["origen"] == "CATALOGO_LOCAL"
         assert alta["version"] == 1
+
+
+def _e5(version, pid="telefono"):
+    return {
+        "id": pid,
+        "clave_tipo": "TELEFONO",
+        "version": version,
+        "campos": [{"nombre": "numero", "tipo": "phone", "obligatorio": True, "principal": True}],
+    }
+
+
+def test_alta_409_si_version_ya_no_es_vigente():
+    tipo = _tipo_telefono_local()
+    ref = {"origen": "EQUIPO_5", "id": "telefono", "version": 1}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5(2)):
+        with pytest.raises(HTTPException) as exc:
+            resolver_plantilla_creacion(tipo, None, referencia=ref)
+    assert exc.value.status_code == 409
+    assert exc.value.detail["codigo"] == "PLANTILLA_VERSION_CONFLICTO"
+    assert exc.value.detail["version_vigente"] == 2
+
+
+def test_alta_con_version_vigente_y_catalogo_local():
+    tipo = _tipo_telefono_local()
+    ref = {"origen": "EQUIPO_5", "id": "telefono", "version": 2}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5(2)):
+        assert resolver_plantilla_creacion(tipo, None, referencia=ref)["version"] == 2
+    local = resolver_plantilla_creacion(tipo, None, referencia={"origen": "CATALOGO_LOCAL"})
+    assert local["origen"] == "CATALOGO_LOCAL"
+
+
+def test_alta_bloqueada_sin_id_version_o_tipo_distinto():
+    tipo = _tipo_telefono_local()
+    with pytest.raises(HTTPException) as exc:
+        resolver_plantilla_creacion(tipo, None, referencia={"origen": "EQUIPO_5", "id": "x"})
+    assert exc.value.status_code == 422
+    otro = dict(_e5(1), clave_tipo="CORREO")
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=otro):
+        with pytest.raises(HTTPException) as exc:
+            resolver_plantilla_creacion(
+                tipo, None, referencia={"origen": "EQUIPO_5", "id": "telefono", "version": 1}
+            )
+    assert exc.value.status_code == 422
+
+
+def test_historica_exige_coincidencia_exacta():
+    tipo = _tipo_telefono_local()
+    attrs = {"_plantilla": {"origen": "EQUIPO_5", "id": "telefono", "version": 1}}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5(3)):
+        with pytest.raises(ErrorPlantillaHistorica):
+            resolver_plantilla_edicion(tipo, attrs, None)
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5(1)):
+        assert resolver_plantilla_edicion(tipo, attrs, None)["version"] == 1
+
+
+def test_e5_401_403_no_se_oculta():
+    import httpx
+    from app.services import plantillas as pl
+
+    class R:
+        status_code = 403
+
+    class C:
+        def __init__(self, *a, **k): ...
+        def __enter__(self): return self
+        def __exit__(self, *a): ...
+        def get(self, *a, **k): return R()
+
+    with patch.object(pl, "_base_url_plantillas", return_value="http://e5/plantillas"), \
+         patch.object(httpx, "Client", C):
+        with pytest.raises(HTTPException) as exc:
+            pl.consultar_detalle_e5("telefono", "Bearer x")
+    assert exc.value.status_code == 403

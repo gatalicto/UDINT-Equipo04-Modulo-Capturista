@@ -139,6 +139,13 @@ def test_flujo_completo(e):
     assert evid["id_capturista"] == e.id_cap and evid["version"] == 1
     ruta = f"{B}/evidencias/{evid['id_evidencia']}"
 
+    det = e.api.get(ruta, headers=e.h_cap).json()["data"]
+    assert det["referencia_plantilla"] == {"origen": "CATALOGO_LOCAL"}
+    assert det["edicion_habilitada"] is True and det["error_plantilla_historica"] is None
+    d = det["definicion_plantilla"]
+    assert set(d) == {"origen", "id", "version", "clave_tipo", "campos"}
+    assert d["origen"] == "CATALOGO_LOCAL" and d["clave_tipo"] == "CORREO"
+
     lista = e.api.get(f"{B}/casos/{e.caso}/evidencias", headers=e.h_cap).json()
     assert lista["data"]["total"] == 1
     assert "atributos" not in lista["data"]["items"][0]
