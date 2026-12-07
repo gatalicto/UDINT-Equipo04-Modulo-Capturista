@@ -1,6 +1,7 @@
 import { ShieldCheck, UserCog } from 'lucide-react'
 import {
   guardarSesionDev,
+  modoDesarrolloHabilitado,
   rolActual,
   sesionDev,
   tokenSesion,
@@ -15,16 +16,17 @@ const PERFILES = [
   { idUsuario: '5', rol: 'CONSULTOR', nombre: 'Consultor #5 (sin acceso)' },
 ]
 
-// El selector X-Dev-* solo aparece cuando no existe sesión institucional (sin JWT).
 export default function SesionDesarrollo({ perfilInstitucional = null, onCambio }) {
   if (tokenSesion()) {
     const usuario = perfilInstitucional || usuarioActual()
-    const rol = rolActual()
+    const rol = rolActual(perfilInstitucional)
     if (!usuario && !rol) return null
     const etiqueta =
       usuario?.nombre ||
       usuario?.correo ||
-      (usuario?.id_usuario || usuario?.id ? `Usuario #${usuario.id_usuario || usuario.id}` : 'Sesión institucional')
+      (usuario?.id_usuario || usuario?.id
+        ? `Usuario #${usuario.id_usuario || usuario.id}`
+        : 'Sesión institucional')
 
     return (
       <div className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300">
@@ -38,6 +40,8 @@ export default function SesionDesarrollo({ perfilInstitucional = null, onCambio 
       </div>
     )
   }
+
+  if (!modoDesarrolloHabilitado()) return null
 
   const actual = sesionDev()
   const valor = `${actual.idUsuario}|${actual.rol}`
