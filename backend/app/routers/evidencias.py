@@ -1,5 +1,6 @@
 """API de evidencia del Equipo 4 (Luis Arturo): captura, consulta, archivos
-y cadena de custodia. Sigue docs/04_integracion/openapi_eq04.json v1.1.0.
+y cadena de custodia. Sigue docs/04_integracion/openapi_eq04.json v1.1.0
+e integra el adaptador de plantillas históricas y vigentes del Equipo 5.
 """
 
 import hashlib
@@ -45,6 +46,14 @@ from app.seguridad import (
     verificar_lectura,
 )
 from app.services.custodia import registrar_bitacora, registrar_movimiento
+from app.services.plantillas import (
+    ErrorPlantillaHistorica,
+    construir_catalogo_tipos,
+    inyectar_metadatos_plantilla,
+    resolver_plantilla_creacion,
+    resolver_plantilla_edicion,
+    sanitizar_atributos_cliente,
+)
 from app.services.serializacion import (
     archivo_a_dict,
     evidencia_con_contenido,
@@ -69,6 +78,12 @@ def _credencial_servicio(db: Session, x_api_key: Optional[str]) -> bool:
 
 def _ip(request: Request) -> Optional[str]:
     return request.client.host if request.client else None
+
+
+def _auth_header(request: Optional[Request]) -> Optional[str]:
+    if request is None:
+        return None
+    return request.headers.get("authorization")
 
 
 def dir_evidencias() -> Path:
@@ -125,25 +140,41 @@ def _tipo(db: Session, id_tipo: Optional[int], clave: Optional[str]) -> TipoEnti
     return tipo
 
 
-def _valor_principal(tipo: TipoEntidad, atributos: dict) -> tuple[dict, str]:
-    """Valida contra el catálogo y calcula valor_principal en el servidor."""
-    campos = {c["nombre"]: c for c in tipo.atributos}
-    desconocidos = sorted(set(atributos) - set(campos))
+def _valor_principal(
+    tipo: TipoEntidad,
+    atributos: dict,
+    campos_definicion: Optional[list[dict]] = None,
+) -> tuple[dict, str]:
+    """Valida contra la definición de plantilla (E5 o catálogo local) y calcula valor_principal."""
+    atributos_usuario = sanitizar_atributos_cliente(atributos)
+    lista_campos = (
+        campos_definicion
+        if campos_definicion is not None
+        else list(tipo.atributos or [])
+    )
+    campos = {c["nombre"]: c for c in lista_campos}
+    desconocidos = sorted(set(atributos_usuario) - set(campos))
     if desconocidos:
         raise HTTPException(422, f"Atributos no definidos: {', '.join(desconocidos)}")
 
     limpios: dict = {}
     for nombre, campo in campos.items():
-        valor = atributos.get(nombre)
+        valor = atributos_usuario.get(nombre)
         if isinstance(valor, str):
             valor = limpiar_texto(valor, 2000)
         if valor is None or valor == "" or valor == []:
-            if campo.get("requerido") or campo.get("principal"):
+            if campo.get("requerido") or campo.get("obligatorio") or campo.get("principal"):
                 raise HTTPException(422, f"Falta el atributo requerido '{nombre}'")
             continue
         elementos = valor if campo.get("multiple") else [valor]
         if campo.get("multiple") and not isinstance(valor, list):
             raise HTTPException(422, f"'{nombre}' debe ser una lista")
+        if campo.get("multiple"):
+            elementos = [
+                limpiar_texto(el, 2000) if isinstance(el, str) else el
+                for el in elementos
+            ]
+            valor = elementos
         for elemento in elementos:
             validar_valor(campo, elemento)
         limpios[nombre] = valor
@@ -151,7 +182,11 @@ def _valor_principal(tipo: TipoEntidad, atributos: dict) -> tuple[dict, str]:
     principal = next((c for c in campos.values() if c.get("principal")), None)
     if not principal:
         raise HTTPException(422, "El tipo de entidad no tiene atributo principal")
-    texto = str(limpios[principal["nombre"]])
+    val_primario = limpios[principal["nombre"]]
+    if isinstance(val_primario, list):
+        texto = str(val_primario[0])
+    else:
+        texto = str(val_primario)
     if tipo.clave == "ALIAS" and limpios.get("plataforma"):
         texto = f"{limpios['plataforma']}:{texto}"
     if len(texto) > 500:
@@ -168,6 +203,7 @@ def _serial(valor):
 
 @router.get("/tipos-entidad")
 def listar_tipos_entidad(
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -178,20 +214,7 @@ def listar_tipos_entidad(
         .order_by(TipoEntidad.id_tipo_entidad)
         .all()
     )
-    return ok(
-        [
-            {
-                "id_tipo_entidad": t.id_tipo_entidad,
-                "clave": t.clave,
-                "nombre": t.nombre,
-                "descripcion": t.descripcion,
-                "requiere_archivo": t.requiere_archivo,
-                "campos": t.atributos,
-                "origen_plantilla": "CATALOGO_LOCAL",
-            }
-            for t in tipos
-        ]
-    )
+    return ok(construir_catalogo_tipos(tipos, _auth_header(request)))
 
 
 # --- Captura y consulta ----------------------------------------------------
@@ -207,13 +230,23 @@ def registrar_evidencia(
 ):
     verificar_escritura(db, usuario, id_caso)
     tipo = _tipo(db, payload.id_tipo_entidad, payload.clave_tipo)
-    atributos, principal = _valor_principal(tipo, payload.atributos)
+    plantilla = resolver_plantilla_creacion(
+        tipo,
+        _auth_header(request),
+        plantilla_id_e5=payload.plantilla_id,
+    )
+    atributos_validados, principal = _valor_principal(
+        tipo,
+        payload.atributos,
+        campos_definicion=plantilla["campos"],
+    )
+    atributos_finales = inyectar_metadatos_plantilla(atributos_validados, plantilla)
     try:
         evidencia = Evidencia(
             id_caso=id_caso,
             id_tipo_entidad=tipo.id_tipo_entidad,
             valor_principal=principal,
-            atributos=atributos,
+            atributos=atributos_finales,
             fuente=limpiar_texto(payload.fuente, 300),
             herramienta=limpiar_texto(payload.herramienta, 150),
             fecha_obtencion=payload.fecha_obtencion,
@@ -230,7 +263,7 @@ def registrar_evidencia(
             nuevos={
                 "clave_tipo": tipo.clave,
                 "valor_principal": principal,
-                "atributos": atributos,
+                "atributos": atributos_finales,
                 "fuente": evidencia.fuente,
                 "herramienta": evidencia.herramienta,
                 "fecha_obtencion": _serial(evidencia.fecha_obtencion),
@@ -243,7 +276,15 @@ def registrar_evidencia(
         db.rollback()
         raise
     db.refresh(evidencia)
-    return ok(evidencia_detalle(db, evidencia), "Evidencia registrada")
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=plantilla["campos"],
+            edicion_habilitada=True,
+        ),
+        "Evidencia registrada",
+    )
 
 
 def _like(texto: str) -> str:
@@ -345,6 +386,7 @@ def buscar_evidencias(
 @router.get("/evidencias/{id_evidencia}")
 def consultar_evidencia(
     id_evidencia: int,
+    request: Request,
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
@@ -352,7 +394,29 @@ def consultar_evidencia(
     evidencia = obtener_evidencia(db, id_evidencia)
     verificar_lectura(db, usuario, evidencia.id_caso)
     _credencial_servicio(db, x_api_key)
-    return ok(evidencia_detalle(db, evidencia), "Evidencia obtenida")
+
+    try:
+        plantilla = resolver_plantilla_edicion(
+            evidencia.tipo,
+            evidencia.atributos,
+            _auth_header(request),
+        )
+        campos = plantilla["campos"]
+        edicion_habilitada = True
+    except ErrorPlantillaHistorica:
+        # Conserva la consulta de la evidencia aunque la versión histórica no esté disponible
+        campos = None
+        edicion_habilitada = False
+
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=campos,
+            edicion_habilitada=edicion_habilitada,
+        ),
+        "Evidencia obtenida",
+    )
 
 
 @router.put("/evidencias/{id_evidencia}")
@@ -368,10 +432,27 @@ def modificar_evidencia(
     evidencia = _bloquear(db, id_evidencia)
     verificar_escritura(db, usuario, evidencia.id_caso)
 
+    try:
+        plantilla = resolver_plantilla_edicion(
+            evidencia.tipo,
+            evidencia.atributos,
+            _auth_header(request),
+        )
+    except ErrorPlantillaHistorica as exc:
+        raise HTTPException(exc.codigo_http, exc.detalle) from exc
+
     nuevos: dict = {}
     if payload.atributos is not None:
-        atributos, principal = _valor_principal(evidencia.tipo, payload.atributos)
-        nuevos.update(atributos=atributos, valor_principal=principal)
+        atributos_validados, principal = _valor_principal(
+            evidencia.tipo,
+            payload.atributos,
+            campos_definicion=plantilla["campos"],
+        )
+        atributos_finales = inyectar_metadatos_plantilla(
+            atributos_validados,
+            plantilla,
+        )
+        nuevos.update(atributos=atributos_finales, valor_principal=principal)
     if payload.fuente is not None:
         nuevos["fuente"] = limpiar_texto(payload.fuente, 300)
     if payload.herramienta is not None:
@@ -408,7 +489,15 @@ def modificar_evidencia(
         db.rollback()
         raise
     db.refresh(evidencia)
-    return ok(evidencia_detalle(db, evidencia), "Evidencia modificada")
+    return ok(
+        evidencia_detalle(
+            db,
+            evidencia,
+            definicion_plantilla=plantilla["campos"],
+            edicion_habilitada=True,
+        ),
+        "Evidencia modificada",
+    )
 
 
 @router.patch("/evidencias/{id_evidencia}/baja")
