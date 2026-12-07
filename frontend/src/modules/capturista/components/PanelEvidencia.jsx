@@ -41,12 +41,26 @@ const NOMBRE_ACCION = {
   QUITAR_ETIQUETA: 'Etiqueta retirada',
 }
 
-function valorLegible(valor) {
+function valorLegible(valor, campo = null) {
   if (valor === true) return 'Sí'
   if (valor === false) return 'No'
   if (valor === null || valor === undefined || valor === '') return '—'
-  if (Array.isArray(valor)) return valor.length > 0 ? valor.join(', ') : '—'
+  if (Array.isArray(valor)) {
+    return valor.length > 0 ? valor.map((v) => valorLegible(v, campo)).join(', ') : '—'
+  }
   if (typeof valor === 'object') return JSON.stringify(valor)
+  if (campo) {
+    if (Array.isArray(campo.opciones_detalle)) {
+      const match = campo.opciones_detalle.find((o) => String(o.valor) === String(valor))
+      if (match?.etiqueta) return String(match.etiqueta)
+    }
+    if (Array.isArray(campo.opciones)) {
+      const matchObj = campo.opciones.find(
+        (o) => o && typeof o === 'object' && String(o.valor ?? o.value) === String(valor),
+      )
+      if (matchObj) return String(matchObj.etiqueta ?? matchObj.label ?? valor)
+    }
+  }
   return String(valor)
 }
 
@@ -123,6 +137,7 @@ export default function PanelEvidencia({
   tipos,
   puedeEditar,
   evidenciasCaso,
+  onRecargarTipos,
   onCambio,
   onCerrar,
   onAbrir,
@@ -165,7 +180,6 @@ export default function PanelEvidencia({
     [idEvidencia],
   )
 
-  // Reiniciar completamente estados asociados al cambiar de evidencia y cancelar peticiones previas
   useEffect(() => {
     custodiaReqRef.current += 1
     const controller = new AbortController()
@@ -196,7 +210,6 @@ export default function PanelEvidencia({
     return () => controller.abort()
   }, [])
 
-  // Cargar custodia bajo demanda con control de vigencia
   useEffect(() => {
     if (pestana !== 'custodia' || custodia !== null || errorCustodia) return
     const reqId = ++custodiaReqRef.current
@@ -216,7 +229,8 @@ export default function PanelEvidencia({
     return () => controller.abort()
   }, [pestana, custodia, errorCustodia, idEvidencia])
 
-  // Consultar posibles destinos de relación en todo el caso sin limitarse a las primeras 100 evidencias
+  const editable = Boolean(puedeEditar && ev?.activo)
+
   useEffect(() => {
     if (!editable || pestana !== 'relaciones' || !idCaso) return
     const reqId = ++destinosReqRef.current
@@ -235,7 +249,7 @@ export default function PanelEvidencia({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [pestana, idCaso, busquedaDestino, idEvidencia])
+  }, [editable, pestana, idCaso, busquedaDestino, idEvidencia])
 
   async function despuesDeCambio(mensaje) {
     if (mensaje) avisar(mensaje)
@@ -263,15 +277,24 @@ export default function PanelEvidencia({
   }
 
   const tipoVigente = tipos.find((t) => t.clave === ev.tipo.clave)
-  const definicionMostrar = ev.plantilla_historica || ev.definicion_plantilla || tipoVigente
-  const camposDefinidos = (definicionMostrar?.campos ?? []).filter((c) => !c.oculto && !c.hidden)
-  const nombresDefinidos = new Set((definicionMostrar?.campos ?? []).map((c) => c.nombre))
+  const rawDefinicion = ev.definicion_plantilla ?? ev.plantilla_historica
+  const definicionMostrar = Array.isArray(rawDefinicion)
+    ? { campos: rawDefinicion }
+    : rawDefinicion || tipoVigente
+
+  const camposOrdenados = [...(definicionMostrar?.campos ?? [])].sort((a, b) => {
+    const oa = typeof a.orden === 'number' ? a.orden : Number.MAX_SAFE_INTEGER
+    const ob = typeof b.orden === 'number' ? b.orden : Number.MAX_SAFE_INTEGER
+    return oa - ob
+  })
+  const camposVisibles = camposOrdenados.filter((c) => !c.oculto && !c.hidden)
+  const nombresDefinidos = new Set(camposOrdenados.map((c) => c.nombre))
   const atributosHistoricosExtra = Object.entries(ev.atributos ?? {}).filter(
     ([k]) => k !== '_plantilla' && !nombresDefinidos.has(k),
   )
 
   const { icono: Icono, color } = estiloTipo(ev.tipo.clave)
-  const editable = puedeEditar && ev.activo
+  const edicionPlantillaHabilitada = ev.edicion_habilitada !== false
 
   const mapaCandidatos = new Map()
   ;[...(destinosRemotos ?? []), ...(evidenciasCaso ?? [])].forEach((item) => {
@@ -299,14 +322,22 @@ export default function PanelEvidencia({
           </button>
         </div>
         {editable && (
-          <div className="mt-3 flex gap-2">
-            <Boton variante="secundario" onClick={() => setEditar(true)}>
-              <Pencil className="h-4 w-4" /> Editar
-            </Boton>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {edicionPlantillaHabilitada && (
+              <Boton variante="secundario" onClick={() => setEditar(true)}>
+                <Pencil className="h-4 w-4" /> Editar
+              </Boton>
+            )}
             <Boton variante="peligro" onClick={() => setBaja(true)}>
               <Archive className="h-4 w-4" /> Dar de baja
             </Boton>
           </div>
+        )}
+        {editable && !edicionPlantillaHabilitada && (
+          <p className="mt-2 rounded border border-amber-800/70 bg-amber-950/50 px-2.5 py-1.5 text-xs text-amber-200">
+            {ev.error_plantilla_historica ||
+              'Edición de atributos bloqueada porque no se pudo recuperar la versión exacta de su plantilla histórica.'}
+          </p>
         )}
         <nav className="mt-3 flex gap-1 overflow-x-auto">
           <Pestana activa={pestana === 'datos'} onClick={() => setPestana('datos')}>Datos</Pestana>
@@ -326,11 +357,11 @@ export default function PanelEvidencia({
         {pestana === 'datos' && (
           <>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-              {camposDefinidos.map((campo) => (
+              {camposVisibles.map((campo) => (
                 <div key={campo.nombre} className={campo.principal || campo.tipo === 'texto_largo' ? 'sm:col-span-2' : ''}>
                   <dt className="text-xs text-slate-500">{campo.etiqueta || campo.nombre}</dt>
                   <dd className={`mt-0.5 break-words text-sm text-slate-200 ${['ip', 'dominio', 'correo', 'telefono'].includes(campo.tipo) ? 'font-mono' : ''}`}>
-                    {valorLegible(ev.atributos?.[campo.nombre])}
+                    {valorLegible(ev.atributos?.[campo.nombre], campo)}
                   </dd>
                 </div>
               ))}
@@ -590,6 +621,7 @@ export default function PanelEvidencia({
         <FormularioEvidencia
           tipos={tipos}
           evidencia={ev}
+          onRecargarTipos={onRecargarTipos}
           onCerrar={() => setEditar(false)}
           onGuardado={async () => {
             setEditar(false)
