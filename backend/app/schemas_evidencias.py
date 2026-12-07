@@ -30,10 +30,23 @@ class _Entrada(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
+class ReferenciaPlantilla(_Entrada):
+    origen: Literal["EQUIPO_5", "CATALOGO_LOCAL"]
+    id: Optional[str] = Field(None, min_length=1, max_length=100)
+    version: Optional[int] = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def _completa(self):
+        if self.origen == "EQUIPO_5" and (not self.id or self.version is None):
+            raise ValueError("EQUIPO_5 requiere id y version")
+        return self
+
+
 class EvidenciaCrear(_Entrada):
     id_tipo_entidad: Optional[int] = Field(None, gt=0)
     clave_tipo: Optional[CLAVES_TIPO] = None
     plantilla_id: Optional[str] = Field(None, min_length=1, max_length=100)
+    referencia_plantilla: Optional[ReferenciaPlantilla] = None
     atributos: dict[str, Any]
     fuente: str = Field(..., min_length=3, max_length=300)
     herramienta: str = Field(..., min_length=2, max_length=150)
