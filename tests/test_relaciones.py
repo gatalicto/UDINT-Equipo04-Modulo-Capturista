@@ -1,5 +1,7 @@
 """RF-04.06: relaciones entre entidades y etiquetas."""
 
+import pytest
+
 from tests.conftest import CAPTURISTA, OTRO_CAPTURISTA
 from app.models import BitacoraAuditoria, EvidenciaEtiqueta, MovimientoCustodia, RelacionEvidencia
 from app.routers import relaciones
@@ -248,3 +250,140 @@ def test_rollback_si_falla_custodia_etiqueta(cliente, crear, sesion_bd, monkeypa
     with sesion_bd() as db:
         assert db.query(EvidenciaEtiqueta).count() == 0
         assert db.query(MovimientoCustodia).filter_by(accion="ETIQUETA").count() == 0
+
+# Escenarios candidatos de autorización RF-04.06.
+# Reutilizan los fixtures previstos de E4. Ejecutar tras homologar imports
+# y conftest con el backend consolidado; los encabezados X-Dev-* son solo
+# para pruebas aisladas, no sustituyen las pruebas de JWT institucional.
+
+
+def _preparar_operaciones_protegidas(cliente, crear):
+    """Prepara recursos válidos para que la denegación no dependa del payload."""
+    a = crear()
+    b = crear("IP", {"direccion_ip": "192.0.2.7"})
+    relacion = relacionar(cliente, a, b)
+    assert relacion.status_code == 201, relacion.text
+    id_rel = relacion.json()["data"]["id_relacion"]
+    etiqueta = cliente.post(
+        f"{BASE}/evidencias/{a}/etiquetas",
+        json={"nombre": "referencia"}, headers=CAPTURISTA,
+    )
+    assert etiqueta.status_code == 201, etiqueta.text
+    id_etq = etiqueta.json()["data"]["id_etiqueta"]
+    return [
+        ("POST", f"{BASE}/evidencias/{a}/relaciones",
+         {"id_evidencia_destino": b, "tipo_relacion": "ASOCIADO_CON"}),
+        ("PATCH", f"{BASE}/relaciones/{id_rel}/baja",
+         {"motivo": "Corrección ficticia"}),
+        ("POST", f"{BASE}/evidencias/{a}/etiquetas", {"nombre": "otra etiqueta"}),
+        ("DELETE", f"{BASE}/evidencias/{a}/etiquetas/{id_etq}", None),
+    ]
+
+
+def _estado_mutaciones(sesion_bd):
+    """Estado de relaciones, etiquetas asignadas y movimientos de custodia."""
+    with sesion_bd() as db:
+        relaciones_bd = sorted(
+            (r.id_relacion, r.activo) for r in db.query(RelacionEvidencia).all()
+        )
+        etiquetas_bd = sorted(
+            (e.id_evidencia, e.id_etiqueta)
+            for e in db.query(EvidenciaEtiqueta).all()
+        )
+        movimientos = db.query(MovimientoCustodia).count()
+    return relaciones_bd, etiquetas_bd, movimientos
+
+
+def _comprobar_denegaciones(cliente, operaciones, headers, estado):
+    for metodo, ruta, cuerpo in operaciones:
+        opciones = {"headers": headers}
+        if cuerpo is not None:
+            opciones["json"] = cuerpo
+        r = cliente.request(metodo, ruta, **opciones)
+        assert r.status_code == estado, f"{metodo} {ruta}: {r.status_code} {r.text}"
+
+
+def test_grafo_vacio_y_caso_inexistente(cliente):
+    r = cliente.get(f"{BASE}/casos/1/grafo", headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"] == {"nodos": [], "aristas": []}
+    r = cliente.get(f"{BASE}/casos/999999/grafo", headers=CAPTURISTA)
+    assert r.status_code == 404, r.text
+
+
+def test_investigador_contextual_lee_pero_no_muta(cliente, crear, sesion_bd):
+    operaciones = _preparar_operaciones_protegidas(cliente, crear)
+    # Fixture previsto: usuario 4, rol general CAPTURISTA y asignación
+    # contextual INVESTIGADOR activa en el caso 1.
+    investigador = {"X-Dev-User-Id": "4", "X-Dev-Rol": "CAPTURISTA"}
+    antes = _estado_mutaciones(sesion_bd)
+    r = cliente.get(f"{BASE}/casos/1/grafo", headers=investigador)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["data"]["nodos"]) == 2
+    assert len(r.json()["data"]["aristas"]) == 1
+    _comprobar_denegaciones(cliente, operaciones, investigador, 403)
+    assert _estado_mutaciones(sesion_bd) == antes
+
+
+def test_consultor_con_asignacion_no_accede_a_relaciones(
+    cliente, crear, sesion_bd
+):
+    operaciones = _preparar_operaciones_protegidas(cliente, crear)
+    # El usuario 2 tiene asignación contextual CAPTURISTA activa en el
+    # fixture; simular rol general CONSULTOR no debe conceder acceso.
+    consultor = {"X-Dev-User-Id": "2", "X-Dev-Rol": "CONSULTOR"}
+    antes = _estado_mutaciones(sesion_bd)
+    lecturas = [
+        ("GET", f"{BASE}/tipos-relacion", None),
+        ("GET", f"{BASE}/casos/1/grafo", None),
+    ]
+    _comprobar_denegaciones(cliente, lecturas + operaciones, consultor, 403)
+    assert _estado_mutaciones(sesion_bd) == antes
+
+
+def test_credencial_delegada_eq9_no_accede_a_relaciones(
+    cliente, crear, sesion_bd
+):
+    from app import auth_jwt
+
+    operaciones = _preparar_operaciones_protegidas(cliente, crear)
+    # Clave exclusivamente de desarrollo provista por la interfaz común.
+    # Incluso un administrador queda limitado a listado/detalle delegado.
+    delegado = {
+        "X-Dev-User-Id": "1", "X-Dev-Rol": "ADMINISTRADOR",
+        "X-API-Key": auth_jwt.DEV_SERVICE_API_KEY,
+    }
+    antes = _estado_mutaciones(sesion_bd)
+    lecturas = [
+        ("GET", f"{BASE}/tipos-relacion", None),
+        ("GET", f"{BASE}/casos/1/grafo", None),
+    ]
+    _comprobar_denegaciones(cliente, lecturas + operaciones, delegado, 403)
+    assert _estado_mutaciones(sesion_bd) == antes
+
+
+@pytest.mark.parametrize("estatus", ["EN PAUSA", "CERRADO"])
+@pytest.mark.parametrize("headers", [
+    CAPTURISTA,
+    {"X-Dev-User-Id": "1", "X-Dev-Rol": "ADMINISTRADOR"},
+], ids=["capturista", "administrador"])
+def test_caso_bloqueado_permite_grafo_pero_no_mutaciones(
+    cliente, crear, sesion_bd, estatus, headers
+):
+    from app.models import Caso
+
+    operaciones = _preparar_operaciones_protegidas(cliente, crear)
+    # Preparar recursos mientras el expediente admite escritura y después
+    # simular el cambio de estatus en la BD desechable del fixture.
+    with sesion_bd() as db:
+        caso = db.get(Caso, 1)
+        assert caso is not None
+        caso.estatus = estatus
+        db.commit()
+    antes = _estado_mutaciones(sesion_bd)
+    r = cliente.get(f"{BASE}/casos/1/grafo", headers=headers)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["data"]["aristas"]) == 1
+    _comprobar_denegaciones(cliente, operaciones, headers, 409)
+    assert _estado_mutaciones(sesion_bd) == antes
+
