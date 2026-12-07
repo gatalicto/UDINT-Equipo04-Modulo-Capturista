@@ -39,6 +39,8 @@ class ReferenciaPlantilla(_Entrada):
     def _completa(self):
         if self.origen == "EQUIPO_5" and (not self.id or self.version is None):
             raise ValueError("EQUIPO_5 requiere id y version")
+        if self.origen == "CATALOGO_LOCAL" and (self.id is not None or self.version is not None):
+            raise ValueError("CATALOGO_LOCAL no admite id ni version")
         return self
 
 
