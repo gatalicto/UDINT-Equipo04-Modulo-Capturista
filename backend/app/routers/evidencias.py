@@ -4,11 +4,12 @@ e integra el adaptador de plantillas históricas y vigentes del Equipo 5.
 """
 
 import hashlib
+import ipaddress
 import os
 import uuid
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import (
     APIRouter,
@@ -48,15 +49,16 @@ from app.seguridad import (
 )
 from app.services.custodia import registrar_bitacora, registrar_movimiento
 from app.services.plantillas import (
-    ErrorPlantillaHistorica,
     CAMPOS_INSTITUCIONALES,
+    ErrorPlantillaHistorica,
+    clasificar_metadatos_plantilla,
     construir_catalogo_tipos,
+    definicion_plantilla_objeto,
     es_campo_institucional,
     inyectar_metadatos_plantilla,
-    definicion_plantilla_objeto,
+    rechazar_metadatos_cliente,
     resolver_plantilla_creacion,
     resolver_plantilla_edicion,
-    extraer_referencia_plantilla,
     sanitizar_atributos_cliente,
 )
 from app.services.serializacion import (
@@ -98,6 +100,17 @@ def dir_evidencias() -> Path:
 
 def _max_bytes() -> int:
     return int(os.getenv("EVIDENCIAS_MAX_MB", "20")) * 1024 * 1024
+
+
+def _igual_estricto(a: Any, b: Any) -> bool:
+    """Comparación estructural y de tipo estricto para JSON (True != 1, False != 0)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_igual_estricto(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_igual_estricto(a[k], b[k]) for k in a)
+    return a == b
 
 
 # --- Reglas compartidas (también las usa relaciones.py) --------------------
@@ -146,18 +159,47 @@ def _tipo(db: Session, id_tipo: Optional[int], clave: Optional[str]) -> TipoEnti
 
 
 def _contexto_institucional(db: Session, id_caso: int, id_capturista: int) -> dict:
-    """Valores que el sistema conoce de los campos institucionales de E5."""
+    """Valores que el sistema conoce de los campos institucionales/contexto E3-E2."""
     caso = db.get(Caso, id_caso)
     return {
         "id_caso": id_caso,
         "id_capturista": id_capturista,
-        "numero_caso": caso.numero_caso if caso else None,
+        "numero_caso": getattr(caso, "numero_caso", None) if caso else None,
+        "titulo_caso": getattr(caso, "titulo", None) if caso else None,
+        "categoria_delito": getattr(caso, "categoria_delito", None) if caso else None,
+        "prioridad_caso": getattr(caso, "prioridad", None) if caso else None,
+        "estatus_caso": getattr(caso, "estatus", None) if caso else None,
     }
 
 
-def _coincide_contexto(contexto: Optional[dict], nombre: str, valor) -> bool:
-    esperado = (contexto or {}).get(nombre.lower())
+def _coincide_contexto(contexto: Optional[dict], nombre: str, valor: Any) -> bool:
+    clave = nombre.lower()
+    if clave == "fecha_captura":
+        if not isinstance(valor, str):
+            return False
+        texto = valor.strip()
+        if len(texto) != 10:
+            return False
+        try:
+            date.fromisoformat(texto)
+            return True
+        except ValueError:
+            return False
+    esperado = (contexto or {}).get(clave)
     return esperado is not None and str(valor).strip() == str(esperado)
+
+
+def _validar_coherencia_subtipo(tipo: TipoEntidad, limpios: dict[str, Any]) -> None:
+    """Valida coherencia entre clave E4 (DOMINIO / IP) y el campo subtipo 'tipo' de E5."""
+    clave = str(getattr(tipo, "clave", "") or "").upper()
+    subtipo = limpios.get("tipo")
+    if clave == "IP" and "valor" in limpios and subtipo in ("IPv4", "IPv6"):
+        ip_obj = ipaddress.ip_address(str(limpios["valor"]))
+        esperado = f"IPv{ip_obj.version}"
+        if subtipo != esperado:
+            raise HTTPException(
+                422, f"El valor '{limpios['valor']}' es {esperado} y no coincide con '{subtipo}'"
+            )
 
 
 def _valor_principal(
@@ -168,20 +210,18 @@ def _valor_principal(
     contexto: Optional[dict] = None,
 ) -> tuple[dict, str]:
     """Valida contra la definición de plantilla (E5 o catálogo local) y calcula valor_principal."""
+    rechazar_metadatos_cliente(atributos)
     atributos_usuario = sanitizar_atributos_cliente(atributos)
     lista_campos = (
         campos_definicion
         if campos_definicion is not None
         else list(tipo.atributos or [])
     )
-    # Campos institucionales (id_caso, numero_caso, id_capturista...): los aporta el sistema,
-    # no se piden, no se validan como dinámicos ni se guardan en atributos.
     institucionales = {c["nombre"] for c in lista_campos if es_campo_institucional(c)}
-    # Si el cliente los manda con el valor que el sistema ya conoce (contexto del expediente),
-    # se aceptan y se descartan sin guardarlos; si difieren, 422 (no se suplanta al sistema).
     enviados = []
     for k in [
-        k for k in atributos_usuario
+        k
+        for k in atributos_usuario
         if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES
     ]:
         if _coincide_contexto(contexto, k, atributos_usuario[k]):
@@ -194,15 +234,25 @@ def _valor_principal(
             422,
             f"Los campos {', '.join(enviados)} son institucionales y los asigna el sistema",
         )
+
     campos = {c["nombre"]: c for c in lista_campos if c["nombre"] not in institucionales}
     desconocidos = sorted(set(atributos_usuario) - set(campos))
     if desconocidos:
         raise HTTPException(422, f"Atributos no definidos: {', '.join(desconocidos)}")
 
-    limpios: dict = {}
     conservar = conservar or {}
+    for k in list(atributos_usuario):
+        if k in conservar:
+            continue
+        campo_def = campos[k]
+        if campo_def.get("oculto") or campo_def.get("solo_lectura"):
+            raise HTTPException(
+                422, f"El campo '{k}' es protegido y no puede ser enviado por el cliente"
+            )
+
+    limpios: dict = {}
     for nombre, campo in campos.items():
-        if nombre in conservar:  # valor histórico sin cambios: no se re-normaliza
+        if nombre in conservar:
             limpios[nombre] = conservar[nombre]
             continue
         valor = atributos_usuario.get(nombre)
@@ -224,6 +274,8 @@ def _valor_principal(
         for elemento in elementos:
             validar_valor(campo, elemento)
         limpios[nombre] = valor
+
+    _validar_coherencia_subtipo(tipo, limpios)
 
     principal = next((c for c in campos.values() if c.get("principal")), None)
     if not principal:
@@ -248,34 +300,47 @@ def _atributos_edicion(
     contexto: Optional[dict] = None,
 ) -> tuple[dict, str]:
     """Fusiona atributos del PUT sin perder ni reescribir datos históricos."""
-    actuales = sanitizar_atributos_cliente(actuales)
-    nuevos = sanitizar_atributos_cliente(nuevos)
+    rechazar_metadatos_cliente(nuevos)
+    actuales_limpios = sanitizar_atributos_cliente(actuales)
+    nuevos_limpios = sanitizar_atributos_cliente(nuevos)
     institucionales = {c["nombre"] for c in campos_def if es_campo_institucional(c)}
     campos = {c["nombre"]: c for c in campos_def if c["nombre"] not in institucionales}
-    huerfanos = {k: v for k, v in actuales.items() if k not in campos}
+    huerfanos = {k: v for k, v in actuales_limpios.items() if k not in campos}
     conservar: dict = {}
-    for k in [k for k in nuevos if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES]:
-        if not (k in actuales and actuales[k] == nuevos[k]) and not _coincide_contexto(
-            contexto, k, nuevos[k]
-        ):
+
+    for k in [
+        k
+        for k in nuevos_limpios
+        if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES
+    ]:
+        if not (
+            k in actuales_limpios and _igual_estricto(actuales_limpios[k], nuevos_limpios[k])
+        ) and not _coincide_contexto(contexto, k, nuevos_limpios[k]):
             raise HTTPException(422, f"El campo '{k}' es institucional y lo asigna el sistema")
-        nuevos.pop(k)  # sin cambios: se conserva el valor histórico como atributo huérfano
-    for k, v in nuevos.items():
+        nuevos_limpios.pop(k)
+
+    for k, v in nuevos_limpios.items():
         if k in campos:
-            if campos[k].get("solo_lectura") and v != actuales.get(k):
-                raise HTTPException(422, f"El campo '{k}' es de solo lectura")
-            if k in actuales and actuales[k] == v:
-                conservar[k] = actuales[k]
-        elif k in actuales:
-            if actuales[k] != v:
+            campo_def = campos[k]
+            if campo_def.get("oculto"):
+                if k not in actuales_limpios or not _igual_estricto(v, actuales_limpios[k]):
+                    raise HTTPException(422, f"El campo '{k}' es oculto y no puede ser modificado")
+            if campo_def.get("solo_lectura"):
+                if k not in actuales_limpios or not _igual_estricto(v, actuales_limpios[k]):
+                    raise HTTPException(422, f"El campo '{k}' es de solo lectura")
+            if k in actuales_limpios and _igual_estricto(actuales_limpios[k], v):
+                conservar[k] = actuales_limpios[k]
+        elif k in actuales_limpios:
+            if not _igual_estricto(actuales_limpios[k], v):
                 raise HTTPException(
                     422, f"El atributo histórico '{k}' no está en la plantilla y no es editable"
                 )
-        # si no está en actuales ni en la plantilla, _valor_principal lo rechaza (422)
+
     for k, c in campos.items():
-        if (c.get("solo_lectura") or c.get("oculto")) and k in actuales and k not in nuevos:
-            conservar[k] = actuales[k]
-    a_validar = {k: v for k, v in nuevos.items() if k in campos or k not in actuales}
+        if (c.get("solo_lectura") or c.get("oculto")) and k in actuales_limpios and k not in nuevos_limpios:
+            conservar[k] = actuales_limpios[k]
+
+    a_validar = {k: v for k, v in nuevos_limpios.items() if k in campos or k not in actuales_limpios}
     limpios, principal = _valor_principal(tipo, a_validar, campos_def, conservar)
     limpios.update(huerfanos)
     return limpios, principal
@@ -406,7 +471,6 @@ def buscar_evidencias(
     verificar_lectura(db, usuario, id_caso)
     con_clave = _credencial_servicio(db, x_api_key)
     if incluir_contenido and not con_clave:
-        # Propuesta del contrato: el contenido exige JWT + X-API-Key (E9).
         raise HTTPException(401, "incluir_contenido requiere JWT y X-API-Key")
     if desde and hasta and desde.date() > hasta.date():
         raise HTTPException(422, "'desde' no puede ser posterior a 'hasta'")
@@ -498,7 +562,6 @@ def consultar_evidencia(
         edicion_habilitada = True
         error_historico = None
     except ErrorPlantillaHistorica as exc:
-        # Conserva la consulta aunque la versión histórica no esté disponible
         campos = None
         edicion_habilitada = False
         error_historico = exc.detalle
@@ -542,6 +605,7 @@ def modificar_evidencia(
 
     nuevos: dict = {}
     if payload.atributos is not None:
+        estado_meta, _ = clasificar_metadatos_plantilla(evidencia.atributos)
         atributos_validados, principal = _atributos_edicion(
             evidencia.tipo,
             evidencia.atributos,
@@ -554,7 +618,7 @@ def modificar_evidencia(
         atributos_finales = inyectar_metadatos_plantilla(
             atributos_validados,
             plantilla,
-            marcar_local=extraer_referencia_plantilla(evidencia.atributos) is not None,
+            marcar_local=estado_meta != "SIN_REFERENCIA",
         )
         nuevos.update(atributos=atributos_finales, valor_principal=principal)
     if payload.fuente is not None:
@@ -563,13 +627,17 @@ def modificar_evidencia(
         nuevos["herramienta"] = limpiar_texto(payload.herramienta, 150)
     if payload.fecha_obtencion is not None:
         nuevos["fecha_obtencion"] = payload.fecha_obtencion
-    if "notas" in payload.model_fields_set:  # notas=null limpia las notas
+    if "notas" in payload.model_fields_set:
         nuevos["notas"] = limpiar_texto(payload.notas, 5000) or None
     motivo = limpiar_texto(payload.motivo, 500)
     if len(motivo or "") < 5:
         raise HTTPException(422, "El motivo debe tener al menos 5 caracteres")
 
-    cambios = {k: v for k, v in nuevos.items() if getattr(evidencia, k) != v}
+    cambios = {
+        k: v
+        for k, v in nuevos.items()
+        if not _igual_estricto(getattr(evidencia, k), v)
+    }
     if not cambios:
         raise HTTPException(400, "No hay cambios que guardar")
     antes = {k: _serial(getattr(evidencia, k)) for k in cambios}
@@ -708,7 +776,7 @@ def _tipo_mime(inicio: bytes, extension: str) -> Optional[str]:
         try:
             inicio.decode("utf-8")
         except UnicodeDecodeError as exc:
-            if exc.start < len(inicio) - 4:  # corte en mitad de un carácter: ok
+            if exc.start < len(inicio) - 4:
                 return None
         return _TEXTO[extension]
     return None
@@ -751,7 +819,6 @@ def cargar_archivo(
     if not mime:
         raise HTTPException(415, "Tipo de archivo no permitido o firma no coincide")
 
-    # El nombre en disco lo genera el servidor, nunca el usuario.
     clave = f"{evidencia.id_caso}/{id_evidencia}/{uuid.uuid4().hex}{extension}"
     ruta = _ruta(clave)
     ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -775,7 +842,6 @@ def cargar_archivo(
         )
         db.add(registro)
         db.flush()
-        # Decisión: la carga NO incrementa la versión (modelo de datos v0.2).
         registrar_movimiento(
             db,
             evidencia,
