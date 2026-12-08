@@ -41,6 +41,17 @@ const NOMBRE_ACCION = {
   QUITAR_ETIQUETA: 'Etiqueta retirada',
 }
 
+function esDefinicionLocalPura(definicion) {
+  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
+    return false
+  }
+  const origen =
+    definicion.referencia_plantilla?.origen ??
+    definicion.origen_plantilla ??
+    definicion.origen
+  return origen === 'CATALOGO_LOCAL' || origen === undefined || origen === null
+}
+
 function etiquetaOrigenPlantilla(ref) {
   if (!ref || !ref.origen) return null
   if (ref.origen === 'EQUIPO_5') {
@@ -48,7 +59,7 @@ function etiquetaOrigenPlantilla(ref) {
   }
   if (ref.origen === 'CATALOGO_LOCAL') return 'Catálogo local'
   if (ref.origen === 'SIN_REFERENCIA') return 'Histórica sin referencia'
-  return ref.origen
+  return `Origen desconocido (${ref.origen})`
 }
 
 function valorLegible(valor, campo = null) {
@@ -120,7 +131,7 @@ function ConMotivo({ titulo, descripcion, accion, onConfirmar, onCerrar }) {
           try {
             await onConfirmar(motivo)
           } catch (err) {
-            setError(err.message)
+            setError(err.detail?.mensaje || err.message)
             setGuardando(false)
           }
         }}
@@ -145,6 +156,7 @@ export default function PanelEvidencia({
   idEvidencia,
   idCaso,
   caso = null,
+  idCapturista = null,
   tipos,
   puedeEditar,
   evidenciasCaso,
@@ -185,7 +197,14 @@ export default function PanelEvidencia({
         setErrorCustodia('')
       } catch (e) {
         if (e?.aborted || reqId !== evReqRef.current) return
-        setError(e.message)
+        const codigo = e?.detail?.codigo || e?.codigo
+        if (codigo === 'PLANTILLA_HISTORICA_NO_DISPONIBLE') {
+          setError(
+            `${e.detail?.mensaje || e.message} (No se pudo recuperar la plantilla histórica asociada).`,
+          )
+        } else {
+          setError(e.detail?.mensaje || e.message)
+        }
       }
     },
     [idEvidencia],
@@ -234,7 +253,7 @@ export default function PanelEvidencia({
       })
       .catch((e) => {
         if (e?.aborted || reqId !== custodiaReqRef.current) return
-        setErrorCustodia(e.message)
+        setErrorCustodia(e.detail?.mensaje || e.message)
       })
 
     return () => controller.abort()
@@ -274,7 +293,7 @@ export default function PanelEvidencia({
       await despuesDeCambio(mensaje)
       return true
     } catch (e) {
-      avisar(e.message, 'error')
+      avisar(e.detail?.mensaje || e.message, 'error')
       return false
     }
   }
@@ -287,11 +306,22 @@ export default function PanelEvidencia({
     )
   }
 
+  const refEv = ev.referencia_plantilla || ev.atributos?._plantilla || null
+  const origenEv = refEv?.origen
   const tipoVigente = tipos.find((t) => t.clave === ev.tipo.clave)
   const rawDefinicion = ev.definicion_plantilla ?? ev.plantilla_historica
-  const definicionMostrar = Array.isArray(rawDefinicion)
+  const definicionExplicita = Array.isArray(rawDefinicion)
     ? { campos: rawDefinicion }
-    : rawDefinicion || tipoVigente
+    : rawDefinicion && typeof rawDefinicion === 'object' && Array.isArray(rawDefinicion.campos)
+    ? rawDefinicion
+    : null
+
+  // No usar tipoVigente como respaldo si contiene una plantilla de Equipo 5 para una evidencia local o sin referencia
+  const definicionMostrar =
+    definicionExplicita ||
+    ((origenEv === 'CATALOGO_LOCAL' || origenEv === 'SIN_REFERENCIA') && esDefinicionLocalPura(tipoVigente)
+      ? tipoVigente
+      : null)
 
   const camposOrdenados = [...(definicionMostrar?.campos ?? [])].sort((a, b) => {
     const oa = typeof a.orden === 'number' ? a.orden : Number.MAX_SAFE_INTEGER
@@ -306,9 +336,7 @@ export default function PanelEvidencia({
 
   const { icono: Icono, color } = estiloTipo(ev.tipo.clave)
   const edicionPlantillaHabilitada = ev.edicion_habilitada !== false
-  const textoOrigen = etiquetaOrigenPlantilla(
-    ev.referencia_plantilla || ev.atributos?._plantilla,
-  )
+  const textoOrigen = etiquetaOrigenPlantilla(refEv)
 
   const mapaCandidatos = new Map()
   ;[...(destinosRemotos ?? []), ...(evidenciasCaso ?? [])].forEach((item) => {
@@ -386,7 +414,10 @@ export default function PanelEvidencia({
               ))}
               {atributosHistoricosExtra.map(([claveHist, valorHist]) => (
                 <div key={claveHist}>
-                  <dt className="text-xs text-slate-500">{claveHist} (histórico)</dt>
+                  <dt className="text-xs text-slate-500">
+                    {claveHist}
+                    {definicionMostrar ? ' (histórico)' : ''}
+                  </dt>
                   <dd className="mt-0.5 break-words font-mono text-sm text-slate-200">
                     {valorLegible(valorHist)}
                   </dd>
@@ -466,13 +497,13 @@ export default function PanelEvidencia({
                               setVerificaciones((x) => ({ ...x, [a.id_archivo]: r }))
                               setCustodia(null)
                             } catch (e) {
-                              avisar(e.message, 'error')
+                              avisar(e.detail?.mensaje || e.message, 'error')
                             }
                           }}
                         >
                           <ShieldCheck className="h-4 w-4" /> Verificar
                         </Boton>
-                        <Boton variante="fantasma" title="Descargar" onClick={() => descargarArchivo(a).then(() => setCustodia(null)).catch((e) => avisar(e.message, 'error'))}>
+                        <Boton variante="fantasma" title="Descargar" onClick={() => descargarArchivo(a).then(() => setCustodia(null)).catch((e) => avisar(e.detail?.mensaje || e.message, 'error'))}>
                           <Download className="h-4 w-4" />
                         </Boton>
                       </div>
@@ -641,6 +672,7 @@ export default function PanelEvidencia({
           tipos={tipos}
           idCaso={idCaso}
           caso={caso}
+          idCapturista={idCapturista}
           evidencia={ev}
           onRecargarTipos={onRecargarTipos}
           onCerrar={() => setEditar(false)}
