@@ -37,6 +37,18 @@ log = logging.getLogger(__name__)
 
 CLAVE_META_PLANTILLA = "_plantilla"
 
+# Campos institucionales que E5 incluye en sus plantillas (a veces obligatorios, ocultos y de
+# solo lectura). Ya existen como columnas del modelo (evidencias.id_caso, id_capturista) o se
+# derivan del caso (numero_caso): los asigna el backend desde la sesión/ruta, nunca el cliente,
+# y NO se guardan en evidencias.atributos.
+CAMPOS_INSTITUCIONALES = frozenset({"id_caso", "numero_caso", "id_capturista"})
+
+
+def es_campo_institucional(campo: dict[str, Any]) -> bool:
+    """True si el campo es institucional (bandera de la normalización o nombre reservado)."""
+    nombre = str(campo.get("nombre") or "").strip().lower()
+    return bool(campo.get("institucional")) or nombre in CAMPOS_INSTITUCIONALES
+
 # Equivalencias de tipos de datos E5 -> Catálogo v0.3 de Equipo 4
 EQUIVALENCIAS_TIPOS_DATO: dict[str, str] = {
     "string": "texto",
@@ -295,6 +307,10 @@ def normalizar_plantilla_e5(
             campo.get("tipo_dato") or campo.get("tipo") or campo.get("type") or "texto"
         ).strip().lower()
         tipo_v03 = EQUIVALENCIAS_TIPOS_DATO.get(tipo_raw, "texto")
+        sin_equivalencia = tipo_raw not in EQUIVALENCIAS_TIPOS_DATO
+        if sin_equivalencia:
+            # Pendiente: tabla de equivalencias de E5 (lista, vinculo, evidencia, validacion).
+            log.warning("tipo_dato '%s' de E5 sin equivalencia v0.3; se trata como texto", tipo_raw)
 
         requerido = bool(
             campo.get("requerido")
@@ -328,12 +344,23 @@ def normalizar_plantilla_e5(
         if campo.get("ayuda") or campo.get("descripcion"):
             campo_norm["ayuda"] = str(campo.get("ayuda") or campo.get("descripcion"))
 
+        if sin_equivalencia:
+            campo_norm["tipo_origen_e5"] = tipo_raw
+        if nombre.lower() in CAMPOS_INSTITUCIONALES:
+            # Lo aporta el sistema: el formulario no debe pedirlo ni el alta exigirlo.
+            campo_norm.update(
+                institucional=True,
+                oculto=True,
+                solo_lectura=True,
+                requerido=False,
+                obligatorio=False,
+                principal=False,
+            )
+
         campos_norm.append(campo_norm)
 
-    # Garantizar al menos un campo principal para calcular valor_principal
-    if campos_norm and not any(c.get("principal") for c in campos_norm):
-        candidato = next((c for c in campos_norm if c.get("requerido")), campos_norm[0])
-        candidato["principal"] = True
+    # El campo principal NO se adivina aquí (nunca "el primer obligatorio"): se determina
+    # contra el tipo de entidad con fijar_principal().
 
     pid_raw = plantilla_e5.get("id") if plantilla_e5.get("id") is not None else plantilla_e5.get("codigo")
     id_explicito = pid_raw is not None and bool(str(pid_raw).strip())
@@ -357,6 +384,42 @@ def normalizar_plantilla_e5(
         "id_explicito": id_explicito,
         "clave_tipo_explicita": clave_explicita,
     }
+
+
+def principal_local(tipo: Any) -> Optional[str]:
+    """Nombre del atributo principal del catálogo local para ese tipo de entidad."""
+    for atributo in getattr(tipo, "atributos", None) or []:
+        if isinstance(atributo, dict) and atributo.get("principal"):
+            return atributo.get("nombre")
+    return None
+
+
+def fijar_principal(norm: dict[str, Any], tipo: Any) -> dict[str, Any]:
+    """Devuelve una copia de la plantilla con exactamente un campo principal, o ninguno.
+
+    Orden: (1) principal explícito de E5; (2) campo con el nombre del principal del catálogo
+    local del tipo; (3) único campo cuyo tipo de dato coincide con la clave del tipo de entidad
+    (IP, URL, CORREO...). Nunca un campo institucional ni el primer obligatorio: si no hay
+    coincidencia, queda sin principal y el llamador bloquea.
+    """
+    campos = [dict(c) for c in norm.get("campos") or []]
+    candidatos = [c for c in campos if not es_campo_institucional(c)]
+    elegido = next((c for c in candidatos if c.get("principal")), None)
+    if elegido is None:
+        nombre_local = principal_local(tipo)
+        elegido = next((c for c in candidatos if c.get("nombre") == nombre_local), None)
+    if elegido is None:
+        clave = str(getattr(tipo, "clave", "")).lower()
+        coincidentes = [c for c in candidatos if c.get("tipo") == clave]
+        if len(coincidentes) == 1:
+            elegido = coincidentes[0]
+    for c in campos:
+        c["principal"] = c is elegido
+    return {**norm, "campos": campos}
+
+
+def tiene_principal(norm: dict[str, Any]) -> bool:
+    return any(c.get("principal") for c in norm.get("campos") or [])
 
 
 def _candidatos_id_e5(tipo: TipoEntidad, plantilla_id_solicitada: Optional[str] = None) -> list[str]:
@@ -393,7 +456,7 @@ def construir_catalogo_tipos(
         detalle = consultar_detalle_e5(pid, auth_header, version=None)
         if detalle:
             norm = normalizar_plantilla_e5(detalle)
-            if not norm["version"] or not norm["id_explicito"]:
+            if not plantilla_e5_completa(norm):
                 continue
             remotas_por_clave[norm["clave_tipo"]] = norm
             remotas_por_clave[pid.upper()] = norm
@@ -401,7 +464,9 @@ def construir_catalogo_tipos(
     resultado: list[dict[str, Any]] = []
     for t in tipos_locales:
         remota = remotas_por_clave.get(t.clave.upper())
-        if remota and remota["campos"]:
+        if remota:
+            remota = fijar_principal(remota, t)
+        if remota and remota["campos"] and tiene_principal(remota):
             resultado.append(
                 {
                     "id_tipo_entidad": t.id_tipo_entidad,
@@ -502,14 +567,25 @@ def resolver_plantilla_creacion(
             )
         if not norm["campos"]:
             raise HTTPException(422, f"La plantilla '{pid}' no define campos válidos")
+        norm = fijar_principal(norm, tipo)
+        if not tiene_principal(norm):
+            raise HTTPException(
+                422, f"No se pudo determinar el campo principal de la plantilla '{pid}' para {tipo.clave}"
+            )
         return norm
 
     for candidato in _candidatos_id_e5(tipo, plantilla_id_e5):
         detalle = consultar_detalle_e5(candidato, auth_header, version=None)
         if detalle:
             norm = normalizar_plantilla_e5(detalle, clave_tipo_fallback=tipo.clave)
-            if norm["campos"] and norm["version"] and norm["id_explicito"]:
-                return norm
+            if (
+                norm["campos"]
+                and plantilla_e5_completa(norm)
+                and norm["clave_tipo"] == tipo.clave.upper()
+            ):
+                norm = fijar_principal(norm, tipo)
+                if tiene_principal(norm):
+                    return norm
 
     return _plantilla_local(tipo)
 
@@ -559,6 +635,11 @@ def resolver_plantilla_edicion(
         if not norm["campos"]:
             raise ErrorPlantillaHistorica(
                 f"La plantilla histórica '{pid}' versión {version} no contiene definición de campos válida."
+            )
+        norm = fijar_principal(norm, tipo)
+        if not tiene_principal(norm):
+            raise ErrorPlantillaHistorica(
+                f"No se pudo determinar el campo principal de la plantilla histórica '{pid}' v{version}."
             )
         return norm
 
