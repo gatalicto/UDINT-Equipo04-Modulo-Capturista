@@ -1,63 +1,78 @@
 # UDINT — Equipo 4 | Módulo Capturista de Evidencias
 
-Repositorio académico de entregables, documentación, código fuente y pruebas del Equipo 4 para la Plataforma de Inteligencia UDINT, asignatura Ingeniería de Software II.
-
-**Institución:** Universidad Politécnica de San Luis Potosí (UPSLP).  
-**Estado:** preparación e integración del módulo. Los acuerdos funcionales no equivalen a funcionalidades implementadas o probadas.
+**Universidad Politécnica de San Luis Potosí · Ingeniería de Software II**  
+**Entrega final:** 8 de diciembre de 2026 · **Rama de demostración:** `demo-equipo4`  
+**Código funcional de referencia:** [22aa690](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/22aa690b55b014159026973d89181cd463de03f3) · **Contrato:** OpenAPI 1.5.0.
 
 ## Objetivo
 
-Gestionar las evidencias de casos de investigación autorizados: captura de entidades, procedencia, archivos, integridad SHA-256, cadena de custodia, relaciones, etiquetas, búsqueda y formularios dinámicos.
+Gestionar evidencias estructuradas de expedientes autorizados: casos asignados, doce tipos de entidad, procedencia, archivos SHA-256, cadena de custodia, relaciones, etiquetas, búsqueda y formularios dinámicos con referencia versionada de plantilla.
 
-## Alcance y dependencias
+## Arquitectura y alcance
 
-El módulo comparte base de datos, almacenamiento, auditoría y autenticación con UDINT. La autorización considera el rol general, la asignación al caso cuando corresponde y el estatus del expediente. La escritura se limita a ABIERTO y EN INVESTIGACION; EN PAUSA y CERRADO son de solo lectura. No se contempla eliminación física de evidencias.
+La rama de demostración incorpora la infraestructura común de UDINT para ejecutar el módulo con React/Vite, FastAPI, SQLAlchemy y PostgreSQL 16 mediante Docker Compose. La UI E4 es `/evidencias`; E5 conserva `/capturista`. La API E4 utiliza el prefijo `/api/v1/capturista`.
 
-| Equipo | Relación con el módulo | Estado del alcance |
-|---|---|---|
-| 1 | Arquitectura, integración y recursos comunes | Acuerdos principales establecidos |
-| 2 | JWT, roles generales y API Keys | Alcance acordado; interfaz técnica pendiente |
-| 3 | Casos, asignaciones y resumen de evidencias | Acuerdos cerrados |
-| 5 | Plantillas OSINT y referencias a evidencias | Acuerdos principales establecidos |
-| 6 | Herramientas OSINT | Sin integración directa acordada |
-| 7 | Consultas restringidas | Adecuaciones específicas pendientes de delimitar |
-| 8 | Reportes mediante tablas compartidas | Acuerdo establecido |
-| 9 | API de consulta para RAG, incluyendo contenido autorizado | Acuerdo establecido; implementación y consumo pendientes |
-| 10 | Resumen para chatbot | Consumo pospuesto por acuerdo |
-| 11 | Otros servicios de la plataforma | Sin integración directa acordada |
-
-## Organización del repositorio
-
-| Ruta | Contenido previsto |
+| Equipo | Interfaz o dependencia |
 |---|---|
-| [docs/01_alcance](docs/01_alcance/) | Alcance propio e intermodular |
-| [docs/02_requerimientos](docs/02_requerimientos/) | Requerimientos, historias de usuario y catálogo |
-| [docs/03_diseno](docs/03_diseno/) | Diseño, modelo de datos y custodia |
-| [docs/04_integracion](docs/04_integracion/) | Contrato OpenAPI y documentación de interfaces |
-| [docs/05_pruebas](docs/05_pruebas/) | Plan y resultados de pruebas |
-| [docs/06_manuales](docs/06_manuales/) | Manual técnico y de usuario |
-| [docs/07_gestion](docs/07_gestion/) | Minutas, matriz de adecuaciones y bitácoras |
-| [backend](backend/) | Código backend propio del Equipo 4 |
-| [frontend](frontend/) | Código frontend propio del Equipo 4 |
-| [database/migrations](database/migrations/) | Migración SQL aprobada |
-| [tests](tests/) | Pruebas automatizadas del módulo |
-| [evidencias](evidencias/) | Evidencias académicas de pruebas, con datos ficticios |
+| E1 | Infraestructura, base de datos, auditoría y health compartidos. |
+| E2 | Autenticación JWT común; controles comprobados en escenarios seleccionados. |
+| E3 | Casos, asignaciones y resumen humano autorizado. |
+| E5 | Catálogo dinámico y referencia histórica; adaptador versionado propio de la demostración, no servicio original independiente. |
+| E7 | Sin consumo directo E4; mantiene sus propias consultas. |
+| E8 | Compatibilidad de tablas compartidas; indicadores bajo responsabilidad de E8. |
+| E9/E10 | Delegación deshabilitada; trabajo futuro condicionado. |
+| E6/E11 | Sin interfaz directa requerida por E4. |
 
-Las carpetas iniciales vacías contienen archivos de control de Git; no representan entregables terminados.
+ADMINISTRADOR tiene alcance global; CAPTURISTA requiere asignación activa, con rol contextual CAPTURISTA para escritura o INVESTIGADOR para lectura. Escritura únicamente en ABIERTO y EN INVESTIGACION. EN PAUSA y CERRADO son de solo lectura. CONSULTOR no accede directamente a E4. No existe eliminación física de evidencias mediante la API.
 
-## Referencias técnicas e integración
+## Documentación de entrega
 
-- [Repositorio central UDINT](https://github.com/Manuel181850/Modulo-1-Ingenieria-de-software): fuente oficial de las migraciones aprobadas y del backend vigente.
-- [Rama de integración del Equipo 4](https://github.com/gatalicto/Modulo-1-Ingenieria-de-software/tree/integracion-equipo4): desarrollo y pruebas de integración.
-- [Migración SQL del módulo](database/migrations/V202611250401__eq04_capturista_evidencias.sql): copia de la versión aprobada en el repositorio central.
+| Documento | Enlace |
+|---|---|
+| Alcance v0.6 | [Alcance y delimitación](docs/01_alcance/01_Alcance_y_Delimitacion_v0.6.md) |
+| Requerimientos e historias | [Requerimientos](docs/02_requerimientos/06_Requerimientos_e_Historias_de_Usuario.md) |
+| Catálogo v0.5 | [Tipos de entidad](docs/02_requerimientos/catalogo_de_tipos_de_entidades_v0.5.md) |
+| Modelo de datos v0.5 | [Modelo y custodia](docs/03_diseno/modelo_de_datos_de_evidencia_y_cadena_de_custodia_v0.5.md) |
+| Contrato definitivo | [OpenAPI 1.5.0](docs/04_integracion/openapi_eq04.json) |
+| Compatibilidad E5 | [Configuración del adaptador](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md) |
+| Plan de pruebas | [Plan v0.5](docs/05_pruebas/plan_de_pruebas_v0.5.md) |
+| Resultados | [Reporte final de pruebas](docs/05_pruebas/04_Reporte_de_Pruebas.md) |
+| Demostración | [Guion definitivo T29](docs/06_manuales/Guion_demostracion_y_defensa_T29_v1.0.md) |
+| Gestión | [Documentos de gestión](docs/07_gestion/) |
+| Equipo y responsabilidades | [Índice del Equipo 4](docs/Equipo04/README.md) |
 
-Este repositorio contiene únicamente aportaciones y entregables del Equipo 4. No constituye una distribución autónoma de toda la plataforma. Las instrucciones de ejecución y el contrato OpenAPI del módulo se publicarán conforme se consolide la integración. Los contratos preliminares no sustituyen las interfaces vigentes del backend central.
+Los manuales técnico y de usuario se entregan en PDF por separado. Los documentos anteriores se conservan como antecedentes; los resultados de ejecución vigentes están en el reporte final.
 
-## Seguridad y manejo de información
+## Ejecución y demostración
 
-- Utilizar exclusivamente datos ficticios en las pruebas y evidencias académicas.
-- No publicar contraseñas, JWT, API Keys, archivos de entorno con secretos ni archivos de evidencia operativa.
-- Coordinar las modificaciones a infraestructura y migraciones compartidas con el Equipo 1.
-- Registrar cambios y distinguir versiones preliminares, acuerdos y resultados efectivamente comprobados.
+Usar Docker Compose con un archivo .env local no versionado, credenciales propias de prueba y JWT_SECRET aleatorio. Mantener JWT real y delegación deshabilitada. En el ambiente existente no modificar credenciales de PostgreSQL ni reinicializar sus datos.
 
-**Última actualización de esta estructura inicial:** 6 de diciembre de 2026.
+```bash
+docker compose up -d
+docker compose ps
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:5173/health
+```
+
+Abrir el frontend en localhost:5173 o mediante el puerto privado del Codespace y acceder a /evidencias después de iniciar sesión. La configuración E5 versionada requiere inicialización explícita en PostgreSQL y la URL indicada en su [documentación](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md). No ejecutar nuevamente la inicialización sobre datos existentes sin revisar sus condiciones.
+
+## Resultados
+
+| Verificación | Resultado |
+|---|---|
+| Backend E4 PostgreSQL | 182 aprobadas, 0 fallos |
+| Backend E4 SQLite | 164 aprobadas, 18 omitidas (ejecutadas con PG) |
+| Frontend | 7 aprobadas |
+| Backend general SQLite | 221 aprobadas, 30 omitidas |
+| Contrato final 1.5.0 | 5 aprobadas |
+| Compilación Vite | Exitosa |
+
+Los ocho RF tienen escenarios principales comprobados. Las suites se superponen; 12 pruebas PG del Consultor no se ejecutaron. El plan contempla 112 escenarios diseñados, no 112 ejecuciones acreditadas; no se midió cobertura. Consultar el reporte para comandos, incidencias, trazabilidad y límites.
+
+## Seguridad y mantenimiento
+
+Usar exclusivamente datos ficticios. No publicar .env, claves JWT, contraseñas, tokens ni archivos privados. Conservar volúmenes; no utilizar `docker compose down -v` ni `docker system prune` para el cierre ordinario. Pendientes: exclusión de metadatos técnicos de búsqueda, concurrencia global de etiquetas, accesibilidad y grafos densos, reconciliación ante caída abrupta y homologación institucional externa de E5.
+
+**Repositorio central de referencia:** https://github.com/Manuel181850/Modulo-1-Ingenieria-de-software  
+**Migración E4:** [SQL](database/migrations/V202611250401__eq04_capturista_evidencias.sql).  
+Los resultados describen la rama de demostración, no una certificación de toda la plataforma.
