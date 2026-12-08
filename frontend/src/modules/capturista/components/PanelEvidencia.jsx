@@ -41,19 +41,33 @@ const NOMBRE_ACCION = {
   QUITAR_ETIQUETA: 'Etiqueta retirada',
 }
 
-function esDefinicionLocalPura(definicion) {
-  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
+function esDefinicionLocalComprobable(definicion, claveEsperada = null) {
+  if (!definicion || typeof definicion !== 'object' || Array.isArray(definicion)) {
     return false
   }
+  if (!Array.isArray(definicion.campos) || definicion.campos.length === 0) {
+    return false
+  }
+  const ref = definicion.referencia_plantilla
   const origen =
-    definicion.referencia_plantilla?.origen ??
-    definicion.origen_plantilla ??
-    definicion.origen
-  return origen === 'CATALOGO_LOCAL' || origen === undefined || origen === null
+    ref && typeof ref === 'object' && !Array.isArray(ref)
+      ? ref.origen
+      : definicion.origen_plantilla ?? definicion.origen
+  if (typeof origen !== 'string' || origen.trim() !== 'CATALOGO_LOCAL') {
+    return false
+  }
+  const tipoDef = definicion.clave_tipo ?? definicion.clave ?? definicion.tipo_entidad
+  if (typeof tipoDef !== 'string' || tipoDef.trim() === '') {
+    return false
+  }
+  if (claveEsperada && tipoDef.trim() !== String(claveEsperada).trim()) {
+    return false
+  }
+  return true
 }
 
 function etiquetaOrigenPlantilla(ref) {
-  if (!ref || !ref.origen) return null
+  if (!ref || typeof ref !== 'object' || !ref.origen) return null
   if (ref.origen === 'EQUIPO_5') {
     return `Plantilla E5: ${ref.id ?? ''}${ref.version !== undefined ? ` v${ref.version}` : ''}`.trim()
   }
@@ -259,10 +273,12 @@ export default function PanelEvidencia({
     return () => controller.abort()
   }, [pestana, custodia, errorCustodia, idEvidencia])
 
-  const editable = Boolean(puedeEditar && ev?.activo)
+  // Separación explícita: modificar evidencia requiere que esté activa; retirar relaciones históricas solo requiere expediente editable
+  const puedeModificarEvidencia = Boolean(puedeEditar && ev?.activo)
+  const puedeRetirarRelacion = Boolean(puedeEditar)
 
   useEffect(() => {
-    if (!editable || pestana !== 'relaciones' || !idCaso) return
+    if (!puedeModificarEvidencia || pestana !== 'relaciones' || !idCaso) return
     const reqId = ++destinosReqRef.current
     const controller = new AbortController()
     const timer = setTimeout(() => {
@@ -279,7 +295,7 @@ export default function PanelEvidencia({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [editable, pestana, idCaso, busquedaDestino, idEvidencia])
+  }, [puedeModificarEvidencia, pestana, idCaso, busquedaDestino, idEvidencia])
 
   async function despuesDeCambio(mensaje) {
     if (mensaje) avisar(mensaje)
@@ -310,16 +326,18 @@ export default function PanelEvidencia({
   const origenEv = refEv?.origen
   const tipoVigente = tipos.find((t) => t.clave === ev.tipo.clave)
   const rawDefinicion = ev.definicion_plantilla ?? ev.plantilla_historica
-  const definicionExplicita = Array.isArray(rawDefinicion)
-    ? { campos: rawDefinicion }
-    : rawDefinicion && typeof rawDefinicion === 'object' && Array.isArray(rawDefinicion.campos)
-    ? rawDefinicion
-    : null
+  const definicionExplicita =
+    rawDefinicion &&
+    typeof rawDefinicion === 'object' &&
+    !Array.isArray(rawDefinicion) &&
+    Array.isArray(rawDefinicion.campos)
+      ? rawDefinicion
+      : null
 
-  // No usar tipoVigente como respaldo si contiene una plantilla de Equipo 5 para una evidencia local o sin referencia
   const definicionMostrar =
     definicionExplicita ||
-    ((origenEv === 'CATALOGO_LOCAL' || origenEv === 'SIN_REFERENCIA') && esDefinicionLocalPura(tipoVigente)
+    ((origenEv === 'CATALOGO_LOCAL' || origenEv === 'SIN_REFERENCIA') &&
+    esDefinicionLocalComprobable(tipoVigente, ev.tipo.clave)
       ? tipoVigente
       : null)
 
@@ -368,7 +386,7 @@ export default function PanelEvidencia({
             <X className="h-5 w-5" />
           </button>
         </div>
-        {editable && (
+        {puedeModificarEvidencia && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {edicionPlantillaHabilitada && (
               <Boton variante="secundario" onClick={() => setEditar(true)}>
@@ -380,7 +398,7 @@ export default function PanelEvidencia({
             </Boton>
           </div>
         )}
-        {editable && !edicionPlantillaHabilitada && (
+        {puedeModificarEvidencia && !edicionPlantillaHabilitada && (
           <p className="mt-2 rounded border border-amber-800/70 bg-amber-950/50 px-2.5 py-1.5 text-xs text-amber-200">
             {ev.error_plantilla_historica ||
               'Edición de atributos bloqueada porque no se pudo recuperar la versión exacta de su plantilla histórica.'}
@@ -445,11 +463,11 @@ export default function PanelEvidencia({
                   <ChipEtiqueta
                     key={et.id_etiqueta}
                     etiqueta={et}
-                    onQuitar={editable ? () => ejecutar(api.quitarEtiqueta(ev.id_evidencia, et.id_etiqueta), 'Etiqueta retirada') : undefined}
+                    onQuitar={puedeModificarEvidencia ? () => ejecutar(api.quitarEtiqueta(ev.id_evidencia, et.id_etiqueta), 'Etiqueta retirada') : undefined}
                   />
                 ))}
               </div>
-              {editable && (
+              {puedeModificarEvidencia && (
                 <form
                   className="mt-3 flex gap-2"
                   onSubmit={async (e) => {
@@ -520,7 +538,7 @@ export default function PanelEvidencia({
                 )
               })}
             </ul>
-            {editable && (
+            {puedeModificarEvidencia && (
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-950 px-4 py-6 text-sm text-slate-400 hover:border-cyan-600/60">
                 <Upload className="h-4 w-4 text-cyan-400" />
                 {subiendo
@@ -563,7 +581,7 @@ export default function PanelEvidencia({
                       <IconoOtra className={`h-4 w-4 shrink-0 ${colorOtra}`} />
                       <span className="truncate">{otra.valor_principal}</span>
                     </button>
-                    {editable && (
+                    {puedeRetirarRelacion && (
                       <button type="button" className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-300" aria-label="Quitar relación" onClick={() => setQuitarRelacion(r)}>
                         <X className="h-4 w-4" />
                       </button>
@@ -572,7 +590,7 @@ export default function PanelEvidencia({
                 )
               })}
             </ul>
-            {editable && (
+            {puedeModificarEvidencia && (
               <form
                 className="space-y-3 rounded-lg border border-slate-800 bg-slate-950 p-4"
                 onSubmit={async (e) => {
