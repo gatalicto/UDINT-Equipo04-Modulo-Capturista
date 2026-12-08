@@ -440,6 +440,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
         <FormularioEvidencia
           tipos={tipos}
           idCaso={idCaso}
+          caso={caso}
           onRecargarTipos={recargarTipos}
           onCerrar={() => setNueva(false)}
           onGuardado={(ev) => {
@@ -453,6 +454,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
         <PanelEvidencia
           idEvidencia={seleccion}
           idCaso={idCaso}
+          caso={caso}
           tipos={tipos}
           puedeEditar={puedeEditar}
           evidenciasCaso={pagina?.items ?? []}
