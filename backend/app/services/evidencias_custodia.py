@@ -34,7 +34,13 @@ def registrar_bitacora(
     id_entidad: Any = None,
     id_caso: int | None = None,
     detalle: dict | None = None,
+    ip: str | None = None,
 ) -> None:
+    """La IP se toma de ``usuario.ip`` (firma definitiva A27).
+
+    ``ip`` se acepta solo por compatibilidad con llamadas anteriores; si se
+    pasa, tiene prioridad. Se puede retirar cuando nadie lo envíe.
+    """
     db.add(
         BitacoraAuditoria(
             id_usuario=usuario.id_usuario,
@@ -44,7 +50,7 @@ def registrar_bitacora(
             id_entidad=None if id_entidad is None else str(id_entidad),
             id_caso=id_caso,
             detalle=_json(detalle) if detalle else None,
-            ip_origen=usuario.ip,
+            ip_origen=ip or usuario.ip,
         )
     )
 
@@ -58,7 +64,9 @@ def registrar_movimiento(
     nuevos: dict | None = None,
     motivo: str | None = None,
     accion_bitacora: str | None = None,
+    ip: str | None = None,
 ) -> MovimientoCustodia:
+    """La IP se toma de ``usuario.ip``; ``ip`` solo por compatibilidad (A27)."""
     movimiento = MovimientoCustodia(
         id_evidencia=evidencia.id_evidencia,
         accion=accion,
@@ -67,7 +75,7 @@ def registrar_movimiento(
         datos_nuevos=_json(nuevos) if nuevos else None,
         motivo=motivo,
         id_usuario=usuario.id_usuario,
-        ip_origen=usuario.ip,
+        ip_origen=ip or usuario.ip,
     )
     db.add(movimiento)
     registrar_bitacora(
@@ -78,6 +86,7 @@ def registrar_movimiento(
         evidencia.id_evidencia,
         evidencia.id_caso,
         {"version": evidencia.version, "motivo": motivo} if motivo else None,
+        ip=ip,
     )
     return movimiento
 
