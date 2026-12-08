@@ -1,10 +1,13 @@
-import { tokenActual } from '../lib/sesion.js'
+import { encabezadosSesion, tokenSesion } from '../lib/sesion.js'
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1/capturista'
-export const MAX_MB_ARCHIVO = 25
+const maxMbConfig = Number(import.meta.env.VITE_MAX_MB_ARCHIVO)
+export const MAX_MB_ARCHIVO =
+  Number.isFinite(maxMbConfig) && maxMbConfig > 0 ? maxMbConfig : 20
 
 function extraerDetalleYMensaje(body, status) {
-  const rawDetail = body && typeof body === 'object' && 'detail' in body ? body.detail : body
+  const rawDetail =
+    body && typeof body === 'object' && 'detail' in body ? body.detail : body
 
   if (typeof rawDetail === 'string' && rawDetail.trim()) {
     return {
@@ -52,6 +55,17 @@ function extraerDetalleYMensaje(body, status) {
   }
 }
 
+function crearErrorDesdeCuerpo(body, status) {
+  const { detail, mensaje } = extraerDetalleYMensaje(body, status)
+  const err = new Error(mensaje)
+  err.status = status
+  err.estado = status
+  err.detail = detail
+  if (detail?.codigo !== undefined) err.codigo = detail.codigo
+  if (detail?.version_vigente !== undefined) err.version_vigente = detail.version_vigente
+  return err
+}
+
 async function construirErrorHttp(res) {
   let body = null
   const tipoContenido = res.headers.get('content-type') || ''
@@ -66,21 +80,25 @@ async function construirErrorHttp(res) {
     body = null
   }
 
-  const { detail, mensaje } = extraerDetalleYMensaje(body, res.status)
-  const err = new Error(mensaje)
-  err.status = res.status
-  err.estado = res.status
-  err.detail = detail
-  if (detail?.codigo !== undefined) err.codigo = detail.codigo
-  if (detail?.version_vigente !== undefined) err.version_vigente = detail.version_vigente
-  return err
+  return crearErrorDesdeCuerpo(body, res.status)
 }
 
 function encabezadosBase(esFormData = false) {
-  const headers = {}
-  if (!esFormData) headers['Content-Type'] = 'application/json'
-  const token = typeof tokenActual === 'function' ? tokenActual() : null
-  if (token) headers.Authorization = `Bearer ${token}`
+  const base = typeof encabezadosSesion === 'function' ? encabezadosSesion() : {}
+  const headers = { ...base }
+
+  if (!headers.Authorization && typeof tokenSesion === 'function') {
+    const token = tokenSesion()
+    if (token) headers.Authorization = `Bearer ${token}`
+  }
+
+  if (esFormData) {
+    delete headers['Content-Type']
+    delete headers['content-type']
+  } else if (!headers['Content-Type'] && !headers['content-type']) {
+    headers['Content-Type'] = 'application/json'
+  }
+
   return headers
 }
 
@@ -99,7 +117,23 @@ async function peticion(ruta, opciones = {}) {
     }
 
     if (res.status === 204) return null
-    return await res.json()
+
+    const payload = await res.json()
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      'ok' in payload
+    ) {
+      if (payload.ok === false) {
+        throw crearErrorDesdeCuerpo(payload, res.status)
+      }
+      if ('data' in payload) {
+        return payload.data
+      }
+    }
+
+    return payload
   } catch (err) {
     if (err?.name === 'AbortError' || signal?.aborted) {
       const abortErr = new Error('Solicitud cancelada')
@@ -122,7 +156,7 @@ function construirQuery(params = {}) {
 }
 
 export async function descargarArchivo(archivo) {
-  const res = await fetch(`${API_BASE}/archivos/${archivo.id_archivo}/descargar`, {
+  const res = await fetch(`${API_BASE}/archivos/${archivo.id_archivo}/descarga`, {
     headers: encabezadosBase(true),
   })
   if (!res.ok) {
@@ -141,7 +175,7 @@ export async function descargarArchivo(archivo) {
 
 export const api = {
   casosAsignados: (params = {}, opts = {}) =>
-    peticion(`/casos${construirQuery(params)}`, opts),
+    peticion(`/casos-asignados${construirQuery(params)}`, opts),
 
   tiposEntidad: (opts = {}) => peticion('/tipos-entidad', opts),
 
@@ -182,7 +216,7 @@ export const api = {
   },
 
   verificarArchivo: (idArchivo, opts = {}) =>
-    peticion(`/archivos/${idArchivo}/verificar`, { ...opts, method: 'POST' }),
+    peticion(`/archivos/${idArchivo}/verificacion`, opts),
 
   tiposRelacion: (opts = {}) => peticion('/tipos-relacion', opts),
 
