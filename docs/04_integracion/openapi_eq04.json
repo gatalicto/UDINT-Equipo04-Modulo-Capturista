@@ -2,9 +2,17 @@
   "openapi": "3.1.0",
   "info": {
     "title": "UDINT - Módulo Capturista: casos asignados y evidencia (Equipo 4)",
-    "description": "Contrato objetivo de implementación E4, revisión 2026-12-06; no API desplegada ni pruebas ejecutadas. Conserva rutas y operationId. E3 consume resumen y confirmó lecturas sensibles INVESTIGADOR; E5 aporta plantillas y solicitó conservar versión efectiva; E7 sin consumo directo por acuerdo; E8 consulta tablas activas; E9 consulta lista/detalle mediante JWT + API Key; E10 pospuesto. Respuestas JSON exitosas {ok:true,data,mensaje}; errores FastAPI {detail:...}; descarga binaria y /health central exceptuados. E1 provisional, E2 definitiva pendiente. Las extensiones marcadas PROPUESTA_INTERNA_PENDIENTE no constituyen acuerdos definitivos; consultar NOTAS_CONTRATO_EQ04.md.",
-    "version": "1.2.0",
-    "x-estado": "CONTRATO_DE_IMPLEMENTACION_PENDIENTE_DE_PRUEBAS"
+    "description": "Contrato objetivo de implementación E4, revisión 2026-12-07 (Tarea 13). Conserva 19 rutas y 21 operaciones, incluida /health de E1; no API desplegada ni pruebas ejecutadas. Alineado con alcance v0.3, minuta/matriz/catálogo/requerimientos/modelo v0.4 y auditoría Arturo–Moisés 4e61b4a. E3 resumen y lectura sensible; E5 plantillas con histórico; E7 sin acceso directo; E8 SQL activo; E9 lista/detalle JWT + API Key; E10 resumen condicionado, no habilitado. Éxitos {ok:true,data,mensaje}; errores FastAPI {detail:...}; descarga binaria y /health exceptuados. E1 provisional, E2 definitiva pendiente. Las reglas son objetivos de aceptación, no certificación de implementación. Ver NOTAS_CONTRATO_EQ04.md.",
+    "version": "1.3.0",
+    "x-estado": "CONTRATO_DE_IMPLEMENTACION_PENDIENTE_DE_HOMOLOGACION_Y_PRUEBAS",
+    "x-base-documental": {
+      "commit": "455bc165a86130bd002cb38ae83886a75cffe158",
+      "modelo": "v0.4",
+      "requerimientos": "v0.4",
+      "catalogo": "v0.4",
+      "auditoria": "4e61b4adbd2459d6faaa2fb40bd9957e0ae74f1e",
+      "migracion_blob": "318cf28a80048df378b0e9ff5fb8cb77e1634403"
+    }
   },
   "servers": [
     {
@@ -24,7 +32,7 @@
           "Capturista: casos y catálogos"
         ],
         "summary": "Listar Casos Asignados",
-        "description": "CAPTURISTA: solo asignaciones activas; ADMINISTRADOR: todos los casos sin requerir asignación, roles_en_caso=[] y fecha_asignacion=null si no tiene asignación. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Filtros q (folio/título) y estatus.",
+        "description": "CAPTURISTA: solo asignaciones activas; ADMINISTRADOR: todos los casos sin requerir asignación, roles_en_caso=[] y fecha_asignacion=null si no tiene asignación. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Filtros q (folio/título) y estatus.\n\nadmite_captura se propone como indicador derivado de rol/asignación/estatus para UI; no sustituye validación backend. No inventar asignaciones.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "listar_casos_asignados_api_v1_capturista_casos_asignados_get",
         "parameters": [
           {
@@ -126,7 +134,7 @@
           "Capturista: casos y catálogos"
         ],
         "summary": "Listar Tipos Entidad",
-        "description": "Catálogo de los 12 tipos OSINT y campos dinámicos normalizados para ADMINISTRADOR o CAPTURISTA autenticado. Los catálogos no autorizan acceso a casos; CONSULTOR directo denegado por acuerdo E7. Las siete plantillas E5 cubren nueve tipos; tres tipos locales. Backend consulta GET /api/v1/plantillas (tipo_entidad, activa opcionales) y GET /api/v1/plantillas/{id} con JWT del usuario; contrato comunicado por E5, YAML exacto e implementación pendientes de comprobar. Normalizar campos, cardinalidad, opciones valor/etiqueta, equivalencias y restricciones compatibles según catálogo v0.3. Fallback local para usuario autorizado; errores externos {error,codigo} se traducen sin alterar detail E4 ni conceder autorización. La referencia de plantilla efectiva debe conservarse; formato candidato referencia_plantilla y opciones_detalle pendientes de revisión interna, no contrato E5.",
+        "description": "Catálogo de 12 tipos activos E4 (44 campos locales sin cambios SQL); siete definiciones E5 proyectadas a nueve claves según catálogo v0.4; VEHICULO, IMAGEN, DOCUMENTO locales. ADMINISTRADOR/CAPTURISTA autenticados; CONSULTOR directo denegado; no autoriza acceso a casos ni delegados. E5 JWT, ID explícito del detalle coincide con solicitado, versión positiva, tipo/proyección, activa y principal semántico; no ofrecer definición incompleta/incompatible/inactiva. Respaldo local explícito cuando ausencia, incompatibilidad o caída admisible, sin encubrir 401/403. Campos normalizados y referencia coherente; YAML y API real pendientes.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "listar_tipos_entidad_api_v1_capturista_tipos_entidad_get",
         "responses": {
           "200": {
@@ -178,7 +186,7 @@
           }
         ],
         "x-dependencia-e5": {
-          "estado": "ACUERDO_FUNCIONAL_CONFIRMADO_IMPLEMENTACION_PENDIENTE",
+          "estado": "ACUERDO_FUNCIONAL_CONFIRMADO_HOMOLOGACION_Y_PRUEBAS_PENDIENTES",
           "rutas": [
             {
               "metodo": "GET",
@@ -193,6 +201,11 @@
               "metodo": "GET",
               "ruta": "/api/v1/plantillas/{id}",
               "respuesta": "Definición con campos[]"
+            },
+            {
+              "metodo": "GET",
+              "ruta": "/api/v1/plantillas/{id}/versiones/{version}",
+              "respuesta": "Definición histórica exacta e inmutable; 404 si no existe"
             }
           ],
           "autenticacion": "Authorization: Bearer JWT del usuario",
@@ -252,7 +265,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Catálogo de etiquetas; ADMINISTRADOR o CAPTURISTA autenticado. No expone conteos ni asociaciones de otros casos; política de visibilidad del catálogo global pendiente de confirmar, no habilitar CONSULTOR directo.",
+        "description": "Catálogo de etiquetas; ADMINISTRADOR o CAPTURISTA autenticado. No expone conteos ni asociaciones de otros casos; política de visibilidad del catálogo global pendiente de confirmar, no habilitar CONSULTOR directo.\n\nVisibilidad de nombres y colisión global pendientes; no inferir asociaciones ajenas.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "LECTURA",
         "security": [
           {
@@ -267,7 +280,7 @@
           "Capturista: evidencia"
         ],
         "summary": "Buscar Evidencias",
-        "description": "RF-04.07: buscar y filtrar la evidencia de un caso.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE9: JWT y X-API-Key con alcance evidencias:leer simultáneos, bajo demanda y en nombre de usuario autorizado. Cuando se presenta X-API-Key debe validarse y nunca degradarse a JWT solo si falla. Una solicitud delegada sin clave debe rechazarse si es identificable como tal; en rutas compartidas JWT solo sigue permitido para cliente humano. Identificación inequívoca del origen delegado sin clave pendiente de concretar con E2/E9; véanse notas.\n\nPaginación por defecto page=1, limit=20, máximo 100. Excluir bajas por defecto. Desde/hasta sobre fecha_obtencion (inclusivos, zona horaria a homologar); si desde>hasta, 422. No exponer contenido por filtros o totales sin autorización. Propuesta de seguridad: incluir_contenido=true exige doble credencial incluso si no se envía X-API-Key; la consulta directa de detalle permanece JWT. Separar metadatos internos de plantilla de atributos de negocio, búsquedas y contenido E9; no exponerlos por defecto.",
+        "description": "RF-04.07: buscar y filtrar la evidencia de un caso.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE9: JWT y X-API-Key con alcance evidencias:leer simultáneos, bajo demanda y en nombre de usuario autorizado. Cuando se presenta X-API-Key debe validarse y nunca degradarse a JWT solo si falla. Una solicitud delegada sin clave debe rechazarse si es identificable como tal; en rutas compartidas JWT solo sigue permitido para cliente humano. Identificación inequívoca del origen delegado sin clave pendiente de concretar con E2/E9; véanse notas.\n\nPaginación por defecto page=1, limit=20, máximo 100. Excluir bajas por defecto. Desde/hasta sobre fecha_obtencion (inclusivos, zona horaria a homologar); si desde>hasta, 422. No exponer contenido por filtros o totales sin autorización. Propuesta de seguridad: incluir_contenido=true exige doble credencial incluso si no se envía X-API-Key; la consulta directa de detalle permanece JWT. Separar metadatos internos de plantilla de atributos de negocio, búsquedas y contenido E9; no exponerlos por defecto.\n\nq busca valor principal, atributos de negocio (sin _plantilla), fuente, herramienta y notas; escapar comodines y combinar etiqueta independiente. Referencia explícita solo autorizada, no filtrar por metadato técnico. Política incluir_contenido=true y detección de delegado sin clave siguen pendientes.",
         "operationId": "buscar_evidencias_api_v1_capturista_casos__id_caso__evidencias_get",
         "parameters": [
           {
@@ -521,7 +534,7 @@
           "Capturista: evidencia"
         ],
         "summary": "Registrar Evidencia",
-        "description": "RF-04.02 y RF-04.03: alta de un dato con fuente, herramienta, fecha de obtención y capturista (el capturista es siempre el usuario de la sesión).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nValidar tipo activo, metadatos obligatorios y fecha no futura. IMAGEN/DOCUMENTO se pueden registrar pendientes de adjunto; no considerar completos hasta cargar archivo válido. ALTA versión 1. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. ALIAS con plataforma conocida deriva plataforma:nombre_usuario; desconocida conserva solo usuario. Conservar origen, id y versión efectivos de plantilla E5 sin confundir con version de evidencia. El backend valida referencia, no confía en metadatos del cliente; no guardar silenciosamente si cambia definición. Propuesta pendiente: referencia_plantilla opcional en esquema, requerida funcionalmente al elegir E5; conflicto 409 ante cambio de definición, solicitar recarga; clientes sin referencia solo captura local explícita/compatible, no sustitución silenciosa de E5. Persistencia y protocolo por homologar.",
+        "description": "RF-04.02 y RF-04.03: alta de un dato con fuente, herramienta, fecha de obtención y capturista (el capturista es siempre el usuario de la sesión).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nValidar tipo activo, metadatos obligatorios y fecha no futura. IMAGEN/DOCUMENTO se pueden registrar pendientes de adjunto; no considerar completos hasta cargar archivo válido. ALTA versión 1. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. ALIAS plataforma:usuario o usuario; principal semántico según catálogo v0.4. Referencia E5 completa, explícita, vigente y compatible, o CATALOGO_LOCAL explícito; SIN_REFERENCIA no es alta (422). Sin referencia solo compatibilidad local comprobable; campo legado plantilla_id no sustituye referencia. 409 PLANTILLA_VERSION_CONFLICTO con version_vigente cuando conocida; 503 PLANTILLA_NO_DISPONIBLE si E5 seleccionado no recuperable/incompleto; 401/403 se propagan, nunca fallback silencioso.  id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección. Registrar referencia efectiva en ALTA versión 1, sin mutación/custodia de éxito en rechazo.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "registrar_evidencia_api_v1_capturista_casos__id_caso__evidencias_post",
         "parameters": [
           {
@@ -541,6 +554,40 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EvidenciaCrear"
+              },
+              "examples": {
+                "local": {
+                  "summary": "Alta local explícita",
+                  "value": {
+                    "clave_tipo": "CORREO",
+                    "atributos": {
+                      "correo": "contacto@example.com"
+                    },
+                    "fuente": "Registro ficticio",
+                    "herramienta": "Revisión manual",
+                    "fecha_obtencion": "2026-12-07T12:00:00Z",
+                    "referencia_plantilla": {
+                      "origen": "CATALOGO_LOCAL"
+                    }
+                  }
+                },
+                "equipo5": {
+                  "summary": "Alta E5 (ID ilustrativo)",
+                  "value": {
+                    "clave_tipo": "TELEFONO",
+                    "atributos": {
+                      "numero": "+524440001234"
+                    },
+                    "fuente": "Registro ficticio",
+                    "herramienta": "Revisión manual",
+                    "fecha_obtencion": "2026-12-07T12:00:00Z",
+                    "referencia_plantilla": {
+                      "origen": "EQUIPO_5",
+                      "id": "telefono-demo",
+                      "version": 2
+                    }
+                  }
+                }
               }
             }
           }
@@ -585,10 +632,13 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "$ref": "#/components/responses/ConflictError"
+            "$ref": "#/components/responses/ConflictoAltaPlantilla"
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/PlantillaNoDisponible"
           }
         },
         "x-autorizacion": "ESCRITURA",
@@ -637,7 +687,15 @@
                       "const": true
                     },
                     "data": {
-                      "$ref": "#/components/schemas/EvidenciaDetalle"
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/EvidenciaDetalle"
+                        },
+                        {
+                          "$ref": "#/components/schemas/EvidenciaDetalleDelegado"
+                        }
+                      ],
+                      "description": "Modo humano vs delegado E9 autorizado; backend debe seleccionar por modo confiable, no por elección arbitraria de cliente."
                     },
                     "mensaje": {
                       "type": "string",
@@ -661,7 +719,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Consultar Evidencia\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE9: JWT y X-API-Key con alcance evidencias:leer simultáneos, bajo demanda y en nombre de usuario autorizado. Cuando se presenta X-API-Key debe validarse y nunca degradarse a JWT solo si falla. Una solicitud delegada sin clave debe rechazarse si es identificable como tal; en rutas compartidas JWT solo sigue permitido para cliente humano. Identificación inequívoca del origen delegado sin clave pendiente de concretar con E2/E9; véanse notas.\n\nDetalle autorizado conserva metadatos de archivos y relaciones visibles, no binarios ni clave de almacenamiento. E9 no requiere descargar archivos. Separar posibles metadatos internos de plantilla de atributos de negocio; no exponerlos por defecto a E9. Mecanismo de recuperación de definición histórica para edición humana pendiente.",
+        "description": "Consultar Evidencia\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE9: JWT y X-API-Key con alcance evidencias:leer simultáneos, bajo demanda y en nombre de usuario autorizado. Cuando se presenta X-API-Key debe validarse y nunca degradarse a JWT solo si falla. Una solicitud delegada sin clave debe rechazarse si es identificable como tal; en rutas compartidas JWT solo sigue permitido para cliente humano. Identificación inequívoca del origen delegado sin clave pendiente de concretar con E2/E9; véanse notas.\n\nDetalle autorizado conserva metadatos de archivos y relaciones visibles, no binarios ni clave de almacenamiento. E9 no requiere descargar archivos. Separar posibles metadatos internos de plantilla de atributos de negocio; no exponerlos por defecto a E9. Detalle humano incluye referencia_plantilla, definicion_plantilla, edicion_habilitada y error_plantilla_historica. E5 exige histórico exacto ID/version/tipo proyectado y campos válidos; local y SIN_REFERENCIA usan definición local comprobable (id/version null). Si no recuperable/incompatible o referencia dañada, conservar lectura, edición false, definición null y mensaje; referencia null para corrupción es propuesta a homologar. No degradar corrupción a local/SIN_REFERENCIA. 401/403 E5 se propagan. E9 solo contenido autorizado, sin definición de edición ni metadatos internos por defecto; esquema delegado objetivo en homologación.",
         "x-autorizacion": "LECTURA",
         "security": [
           {
@@ -688,7 +746,7 @@
           "Capturista: evidencia"
         ],
         "summary": "Modificar Evidencia",
-        "description": "Cambio con motivo obligatorio; guarda el antes y el después (RF-04.05).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo 5–500 caracteres, incremento de versión y cambios antes/después en custodia; 400 sin cambios efectivos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. Preservar referencia efectiva de plantilla y datos históricos; no cambiar definición implícitamente ni aceptar metadatos de plantilla en atributos. Si no se puede validar una edición compatible, no modificar. Propuesta pendiente de protocolo: 409 ante incompatibilidad de definición. Disponibilidad de versiones históricas pendiente E5.",
+        "description": "Cambio con motivo obligatorio; guarda el antes y el después (RF-04.05).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo 5–500 caracteres, incremento de versión y cambios antes/después en custodia; 400 sin cambios efectivos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. Resolver la definición histórica exacta antes de cualquier edición; si no compatible, 409 PLANTILLA_HISTORICA_NO_DISPONIBLE incluso para notas. Conservar procedencia, atributos históricos intactos y huérfanos, proteger ocultos/solo lectura y _plantilla; no cambiar tipo. Comparación estricta de tipo JSON, sin revalidar o truncar intactos. Omitir atributos si no cambian; opcionales editables según formulario completo en homologación.  id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección. No alterar datos, versión ni custodia de éxito ante rechazo; cambio válido incrementa versión y registra antes/después en misma transacción.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "modificar_evidencia_api_v1_capturista_evidencias__id_evidencia__put",
         "parameters": [
           {
@@ -755,7 +813,7 @@
             "$ref": "#/components/responses/NotFoundError"
           },
           "409": {
-            "$ref": "#/components/responses/ConflictError"
+            "$ref": "#/components/responses/ConflictoEdicionPlantilla"
           },
           "422": {
             "$ref": "#/components/responses/ValidationError"
@@ -775,7 +833,7 @@
           "Capturista: evidencia"
         ],
         "summary": "Dar De Baja Evidencia",
-        "description": "Baja lógica: la evidencia y su historial se conservan (sin borrado físico).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo requerido; incremento de versión; conservar evidencia, adjuntos e historial. DELETE físico no implementado (405). CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Baja lógica: la evidencia y su historial se conservan (sin borrado físico).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo requerido; incremento de versión; conservar evidencia, adjuntos e historial. DELETE físico no implementado (405). CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "dar_de_baja_evidencia_api_v1_capturista_evidencias__id_evidencia__baja_patch",
         "parameters": [
           {
@@ -859,7 +917,7 @@
           "Capturista: evidencia"
         ],
         "summary": "Consultar Cadena Custodia",
-        "description": "Historial completo de altas y cambios de la evidencia (RF-04.05).\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9. Consulta de custodia registrada en bitácora institucional; no crea una nueva acción de custodia.",
+        "description": "Historial completo de altas y cambios de la evidencia (RF-04.05).\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9. Consulta de custodia registrada en bitácora institucional; no crea una nueva acción de custodia.\n\nOrden de API ascendente por id_movimiento; UI puede invertir presentación. Actor real y versión vigente; no agregar acciones al CHECK.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "consultar_cadena_custodia_api_v1_capturista_evidencias__id_evidencia__custodia_get",
         "parameters": [
           {
@@ -933,7 +991,7 @@
           "Capturista: archivos"
         ],
         "summary": "Cargar Archivo",
-        "description": "Sube un archivo adjunto, valida tipo MIME, firma binaria y tamaño, y calcula su hash SHA-256 (RF-04.04).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nmultipart/form-data, campo archivo; máximo 20 MB configurable; PDF, PNG, JPG, GIF, WEBP, TXT, CSV, JSON, DOCX, XLSX según tipo permitido. IMAGEN solo imágenes. EVIDENCIAS_DIR privado, hash calculado por servidor. 413 tamaño; 415 tipo; 422 vacío. Compensar almacenamiento si falla BD. Versionamiento de carga pendiente de homologar: el código grupal incrementa versión, el modelo v0.3 propuso registrar versión vigente; no se declara cerrado. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Sube un archivo adjunto, valida tipo MIME, firma binaria y tamaño, y calcula su hash SHA-256 (RF-04.04).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nmultipart/form-data, campo archivo; máximo 20 MB configurable; PDF, PNG, JPG, GIF, WEBP, TXT, CSV, JSON, DOCX, XLSX según tipo permitido. IMAGEN solo imágenes. EVIDENCIAS_DIR privado, hash calculado por servidor. 413 tamaño; 415 tipo; 422 vacío. Compensar almacenamiento si falla BD. Criterio interno v0.4: CARGA_ARCHIVO registra versión de evidencia vigente, sin incrementarla por sí sola; homologación y pruebas pendientes. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "cargar_archivo_api_v1_capturista_evidencias__id_evidencia__archivos_post",
         "parameters": [
           {
@@ -1023,7 +1081,7 @@
           "Capturista: archivos"
         ],
         "summary": "Verificar Integridad",
-        "description": "Recalcula el hash SHA-256 del archivo en disco y lo compara contra el valor registrado en BD.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9.\n\n200 con integro=false si hash no coincide; 410 si archivo no existe; auditar verificación. No devuelve el archivo. Registrar VERIFICACION_HASH y auditoría conforme al resultado.",
+        "description": "Recalcula el hash SHA-256 del archivo en disco y lo compara contra el valor registrado en BD.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9.\n\n200 con integro=false si hash no coincide; 410 si archivo no existe; auditar verificación. No devuelve el archivo. Registrar VERIFICACION_HASH y auditoría conforme al resultado.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "verificar_integridad_api_v1_capturista_archivos__id_archivo__verificacion_get",
         "parameters": [
           {
@@ -1097,7 +1155,7 @@
           "Capturista: archivos"
         ],
         "summary": "Descargar Archivo",
-        "description": "Descarga con sesión; antes de entregarlo se comprueba el hash. Si no coincide, no se entrega (409) y queda registrado en la custodia.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9.\n\n409 si alterado, 410 si ausente; registrar resultado. El header X-Hash-SHA256 contiene 64 caracteres hexadecimales. Registrar DESCARGA_ARCHIVO según resultado, verificación y auditoría; no afirmar entrega exitosa si fue denegada.",
+        "description": "Descarga con sesión; antes de entregarlo se comprueba el hash. Si no coincide, no se entrega (409) y queda registrado en la custodia.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9.\n\n409 si alterado, 410 si ausente; registrar resultado. El header X-Hash-SHA256 contiene 64 caracteres hexadecimales. Registrar DESCARGA_ARCHIVO según resultado, verificación y auditoría; no afirmar entrega exitosa si fue denegada.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "descargar_archivo_api_v1_capturista_archivos__id_archivo__descarga_get",
         "parameters": [
           {
@@ -1216,7 +1274,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Catálogo de tipos sugeridos para ADMINISTRADOR y CAPTURISTA autenticados; no contiene datos de casos. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7.",
+        "description": "Catálogo de tipos sugeridos para ADMINISTRADOR y CAPTURISTA autenticados; no contiene datos de casos. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "LECTURA",
         "security": [
           {
@@ -1300,7 +1358,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Relacionar Evidencias\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nDos evidencias distintas activas del mismo caso. 422 autorrelación o distinto caso; 409 duplicado activo del mismo tipo en cualquier dirección o extremo dado de baja. Registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Relacionar Evidencias\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nDos evidencias distintas activas del mismo caso. 422 autorrelación o distinto caso; 409 duplicado activo del mismo tipo en cualquier dirección o extremo dado de baja. Registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "ESCRITURA",
         "security": [
           {
@@ -1384,7 +1442,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Quitar Relacion\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nBaja lógica y motivo obligatorio; registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Quitar Relacion\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nBaja lógica y motivo obligatorio; registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nBaja de arista con extremo inactivo es propuesta pendiente; no habilitar sin acuerdo.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "ESCRITURA",
         "security": [
           {
@@ -1399,7 +1457,7 @@
           "Capturista: relaciones y etiquetas"
         ],
         "summary": "Grafo Del Caso",
-        "description": "Nodos y aristas para visualizar relaciones; componente frontend propio candidato.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nNodos de evidencias activas autorizadas y aristas activas con ambos extremos activos visibles.",
+        "description": "Nodos y aristas para visualizar relaciones; componente frontend propio candidato.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nNodos de evidencias activas autorizadas y aristas activas con ambos extremos activos visibles.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "grafo_del_caso_api_v1_capturista_casos__id_caso__grafo_get",
         "parameters": [
           {
@@ -1539,7 +1597,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Etiquetar Evidencia\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nNormalizar etiqueta y validar paleta; registrar ETIQUETA en custodia. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Etiquetar Evidencia\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nNormalizar etiqueta y validar paleta; registrar ETIQUETA en custodia. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "ESCRITURA",
         "security": [
           {
@@ -1554,7 +1612,7 @@
           "Capturista: relaciones y etiquetas"
         ],
         "summary": "Quitar Etiqueta",
-        "description": "Quitar una etiqueta no borra evidencia; el cambio queda en la custodia.\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nSolo elimina asociación; registra QUITAR_ETIQUETA. No elimina evidencia ni etiqueta del catálogo. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.",
+        "description": "Quitar una etiqueta no borra evidencia; el cambio queda en la custodia.\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nSolo elimina asociación; registra QUITAR_ETIQUETA. No elimina evidencia ni etiqueta del catálogo. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "quitar_etiqueta_api_v1_capturista_evidencias__id_evidencia__etiquetas__id_etiqueta__delete",
         "parameters": [
           {
@@ -1638,7 +1696,7 @@
           "Capturista: integración"
         ],
         "summary": "Resumen Evidencia Caso",
-        "description": "Resumen de evidencia por caso para el Equipo 3.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE3 lee data. Totales activos, última captura, capturistas y por_tipo_entidad. No habilita consumo E10 en esta fase.",
+        "description": "Resumen de evidencia por caso para el Equipo 3.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nE3 lee data. Totales activos, última captura, capturistas y por_tipo_entidad. E10 reutiliza exactamente esta ruta y respuesta por acuerdo funcional; integración condicionada y no habilitada. Requiere JWT delegado institucional y X-API-Key exclusiva evidencias:resumen, vínculo vigente, usuario/rol vigentes, revocación y permiso por caso. Emisión/intercambio e identificación confiable pendientes E1/E2/E10. No compartir secreto, aceptar id_usuario arbitrario, omitir clave ni usar scope E9. JWT humano autorizado conserva resumen normal. No ampliar contenido ni habilitar otras rutas.\n\nCaso vacío totales cero, ultima_captura null, capturistas y por_tipo_entidad vacíos. Conteos activos sin duplicación.",
         "operationId": "resumen_evidencia_caso_api_v1_capturista_casos__id_caso__resumen_get",
         "parameters": [
           {
@@ -1700,7 +1758,19 @@
           {
             "BearerAuth": []
           }
-        ]
+        ],
+        "x-acceso-delegado-condicionado": {
+          "estado": "NO_HABILITADO_PENDIENTE_E1_E2_E10",
+          "alcance": "evidencias:resumen",
+          "securityObjetivo": [
+            {
+              "BearerAuth": [],
+              "ServiceApiKey": []
+            }
+          ],
+          "obligatoriasAmbas": true,
+          "nota": "security operativo conserva solo BearerAuth humano. La alternativa delegada no se habilita hasta acuerdo y prueba; negar tokens delegados en rutas no permitidas."
+        }
       }
     },
     "/api/v1/capturista/estadisticas": {
@@ -1709,7 +1779,7 @@
           "Capturista: integración"
         ],
         "summary": "Estadisticas Evidencia",
-        "description": "Interfaz propia prevista de estadísticas; solo ADMINISTRADOR (propuesta conservadora aún pendiente hasta acordar otros permisos). No exponer totales globales a CAPTURISTA/CONSULTOR ni aceptar API Key de E9. E8 consulta tablas compartidas directamente, no requiere esta ruta. Filtros id_caso, desde, hasta; confirmar base temporal de estadísticas con implementación. E8 PR #22 revisado estáticamente consulta evidencias/tipos/adjuntos activos; no prueba de ejecución. El indicador propio E4 por usuario de carga no se equipara automáticamente al de E8 por autor de evidencia.",
+        "description": "Estadísticas propias E4: solo ADMINISTRADOR (criterio interno v0.4); sin acceso delegado E9/E10. E8 consulta tablas compartidas activas directamente; no depende de esta ruta. Filtros id_caso, desde, hasta: actividad por fecha_registro de evidencia y fecha_carga de archivo; zona horaria, inclusividad y conteos por homologar; 422 rango invertido. Archivos_sha256 cuenta registros activos con hash por usuario de carga, no verificación de bytes ni necesariamente autor de evidencia.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "operationId": "estadisticas_evidencia_api_v1_capturista_estadisticas_get",
         "parameters": [
           {
@@ -1847,7 +1917,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-API-Key",
-        "description": "Credencial delegada E9, activa y vigente, alcance evidencias:leer; siempre junto con JWT de usuario. No autoriza por sí sola ni concede acceso adicional."
+        "description": "X-API-Key institucional junto con JWT del usuario; E9 alcance evidencias:leer solo lista/detalle. El alcance independiente evidencias:resumen de E10 es condicionado y NO está habilitado por este contrato; no intercambiar scopes, no aceptar clave sola ni fallback si es inválida."
       }
     },
     "responses": {
@@ -1892,7 +1962,7 @@
         }
       },
       "ConflictError": {
-        "description": "Conflicto: caso EN PAUSA o CERRADO para escritura, recurso dado de baja, duplicado activo o integridad SHA-256 comprometida. Propuesta E5 pendiente: definición de plantilla cambió o no puede aplicarse de forma compatible.",
+        "description": "Conflicto de negocio: estatus no escribible, baja, duplicado activo o integridad SHA-256 comprometida; no es conflicto de plantilla salvo código explícito.",
         "content": {
           "application/json": {
             "schema": {
@@ -1937,6 +2007,91 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "ConflictoAltaPlantilla": {
+        "description": "409 de negocio o cambio de identidad/version vigente. Recargar solo PLANTILLA_VERSION_CONFLICTO; version_vigente cuando conocida.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorPlantillaVersionConflicto"
+                }
+              ]
+            },
+            "examples": {
+              "version": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_VERSION_CONFLICTO",
+                    "mensaje": "La versión seleccionada ya no es vigente.",
+                    "version_vigente": 2
+                  }
+                }
+              },
+              "caso": {
+                "value": {
+                  "detail": "El caso no admite modificaciones"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ConflictoEdicionPlantilla": {
+        "description": "409 de negocio o definición histórica no recuperable/compatible, incluida referencia dañada; bloquear PUT sin mutar datos.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorPlantillaHistoricaNoDisponible"
+                }
+              ]
+            },
+            "examples": {
+              "historica": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_HISTORICA_NO_DISPONIBLE",
+                    "mensaje": "No se pudo recuperar la definición histórica exacta."
+                  }
+                }
+              },
+              "baja": {
+                "value": {
+                  "detail": "La evidencia está dada de baja"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PlantillaNoDisponible": {
+        "description": "503: E5 seleccionado no recuperable o definición externa incompleta; no sustituir por local.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorPlantillaNoDisponible"
+            },
+            "examples": {
+              "indisponible": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_NO_DISPONIBLE",
+                    "mensaje": "No se pudo recuperar la plantilla seleccionada."
+                  }
+                }
+              }
             }
           }
         }
@@ -2025,6 +2180,10 @@
             "type": "string",
             "format": "date-time",
             "example": "2026-11-28T17:58:00Z"
+          },
+          "admite_captura": {
+            "type": "boolean",
+            "description": "Indicador derivado candidato, no permiso independiente; escritura solo ADMINISTRADOR o CAPTURISTA contextual activo en ABIERTO/EN INVESTIGACION."
           }
         },
         "required": [
@@ -2124,7 +2283,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CampoPlantilla"
-            }
+            },
+            "minItems": 1
           },
           "origen_plantilla": {
             "type": "string",
@@ -2136,7 +2296,33 @@
           },
           "referencia_plantilla": {
             "$ref": "#/components/schemas/ReferenciaPlantilla",
-            "description": "Extensión opcional candidata; cuando se implemente deberá coincidir con origen_plantilla y la definición efectiva."
+            "description": "Debe coincidir con origen_plantilla y definición proyectada ofrecida."
+          },
+          "plantilla_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Compatibilidad transitoria candidata; local null, E5 coincide con referencia_plantilla. No inferir."
+          },
+          "version_plantilla": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "deprecated": true,
+            "description": "Compatibilidad transitoria candidata; local null, E5 coincide con referencia_plantilla."
           }
         },
         "required": [
@@ -2146,7 +2332,41 @@
           "descripcion",
           "requiere_archivo",
           "campos",
-          "origen_plantilla"
+          "origen_plantilla",
+          "referencia_plantilla"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "origen_plantilla": {
+                  "const": "EQUIPO_5"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "referencia_plantilla": {
+                  "properties": {
+                    "origen": {
+                      "const": "EQUIPO_5"
+                    }
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "referencia_plantilla": {
+                  "properties": {
+                    "origen": {
+                      "const": "CATALOGO_LOCAL"
+                    }
+                  }
+                }
+              }
+            }
+          }
         ]
       },
       "Etiqueta": {
@@ -2384,7 +2604,8 @@
           "version": {
             "type": "integer",
             "example": 1,
-            "description": "Versión propia de evidencia, independiente de la definición E5 utilizada."
+            "description": "Versión propia de evidencia, independiente de la definición E5 utilizada.",
+            "minimum": 1
           },
           "activo": {
             "type": "boolean",
@@ -2413,6 +2634,17 @@
             "items": {
               "$ref": "#/components/schemas/Etiqueta"
             }
+          },
+          "referencia_plantilla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requerida funcionalmente en consulta humana. null si referencia dañada (propuesta de representación); no confundir con SIN_REFERENCIA. En consumo E9 solo incluir cuando autorizado/necesario, de otro modo omitir. No incluir metadato interno _plantilla."
           }
         },
         "required": [
@@ -2448,7 +2680,12 @@
                   "correo": "contacto@boletos-ficticio.example",
                   "proveedor": "EjemploMail"
                 },
-                "description": "Atributos de negocio autorizados; no incluir metadatos internos de plantilla por defecto."
+                "description": "Atributos de negocio autorizados, sin clave técnica _plantilla; preservar histórico en persistencia y controlar exposición.",
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
               },
               "notas": {
                 "anyOf": [
@@ -2472,16 +2709,87 @@
                 "items": {
                   "$ref": "#/components/schemas/RelacionEvidencia"
                 }
+              },
+              "referencia_plantilla": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "definicion_plantilla": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DefinicionPlantilla"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "edicion_habilitada": {
+                "type": "boolean",
+                "description": "Indica compatibilidad de plantilla; no sustituye autorización, estatus o baja."
+              },
+              "error_plantilla_historica": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Mensaje si definición histórica no recuperable, incompatible o referencia dañada; null si no hay error de plantilla."
               }
             },
             "required": [
               "atributos",
               "notas",
               "archivos",
-              "relaciones"
+              "relaciones",
+              "referencia_plantilla",
+              "definicion_plantilla",
+              "edicion_habilitada",
+              "error_plantilla_historica"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "edicion_habilitada": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "definicion_plantilla": {
+                      "$ref": "#/components/schemas/DefinicionPlantilla"
+                    },
+                    "referencia_plantilla": {
+                      "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+                    },
+                    "error_plantilla_historica": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "definicion_plantilla": {
+                      "type": "null"
+                    },
+                    "error_plantilla_historica": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
             ]
           }
-        ]
+        ],
+        "description": "Detalle humano objetivo, con definición aplicable y estado de edición. Si histórica no disponible o referencia dañada, preservar lectura autorizada; definición null, edición false y mensaje. Para corrupción se propone referencia null sin inventar origen; pendiente homologar. E5 rechazos 401/403 se propagan."
       },
       "ListaEvidenciasPaginada": {
         "type": "object",
@@ -2543,7 +2851,8 @@
           "version": {
             "type": "integer",
             "example": 2,
-            "description": "Versión de la evidencia al momento del movimiento, no versión de plantilla."
+            "description": "Versión de la evidencia al momento del movimiento, no versión de plantilla.",
+            "minimum": 1
           },
           "datos_anteriores": {
             "anyOf": [
@@ -2609,7 +2918,8 @@
           "id_usuario",
           "ip_origen",
           "fecha_movimiento"
-        ]
+        ],
+        "description": "Versión de evidencia inicial 1; aumenta por cambio de datos o baja. Archivos, relaciones, etiquetas y lecturas registran versión vigente. Historial API ascendente por id_movimiento."
       },
       "GrafoCaso": {
         "type": "object",
@@ -2756,7 +3066,7 @@
       },
       "EstadisticasEvidencia": {
         "type": "object",
-        "description": "Interfaz propia E4 de estadísticas administrativas; no es requisito de consumo para E8, que consulta tablas compartidas.",
+        "description": "Interfaz propia E4 de estadísticas administrativas; no es requisito de consumo para E8, que consulta tablas compartidas. Actividad por fecha_registro/fecha_carga; zona horaria, límites y filtros pendientes de homologación.",
         "properties": {
           "total_evidencias": {
             "type": "integer",
@@ -2869,15 +3179,20 @@
           "atributos": {
             "anyOf": [
               {
+                "type": "object",
                 "additionalProperties": true,
-                "type": "object"
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
               },
               {
                 "type": "null"
               }
             ],
             "title": "Atributos",
-            "description": "Valores de negocio; si se adopta JSONB reservado, _plantilla es administrado por backend. No admitirlo como atributo de entrada."
+            "description": "Omitir o null si no cambian datos dinámicos. Si se envía, formulario completo para editables; conservar históricos intactos, protegidos y huérfanos; no añadir desconocidos ni modificar ocultos/solo lectura. Eliminación explícita de opcionales editables según contrato en homologación. Comparación estricta de tipo JSON, sin revalidar/truncar históricos. Prohibida _plantilla. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
           },
           "fuente": {
             "anyOf": [
@@ -2942,7 +3257,7 @@
         ],
         "title": "EvidenciaActualizar",
         "additionalProperties": false,
-        "description": "Modificación parcial de campos editables; motivo obligatorio, al menos un cambio efectivo. No se permite cambiar caso, tipo ni autor original. notas=null permite limpiar notas; otros campos nulos no eliminan metadatos obligatorios. Preservar referencia de plantilla, no cambiar definición implícitamente. No aceptar metadatos reservados de servidor ni descartar atributos históricos."
+        "description": "Motivo obligatorio 5–500 y al menos un cambio efectivo; no alterar tipo, caso, autor original ni referencia. notas=null limpia notas; otros null no eliminan metadatos obligatorios. Resolver definición histórica compatible antes de editar incluso notas; si no es posible, 409. Incrementar versión de evidencia solo por modificación efectiva y baja, con custodia y auditoría en misma transacción. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
       },
       "EvidenciaCrear": {
         "properties": {
@@ -2985,10 +3300,15 @@
             "title": "Clave Tipo"
           },
           "atributos": {
-            "additionalProperties": true,
             "type": "object",
+            "additionalProperties": true,
+            "propertyNames": {
+              "not": {
+                "const": "_plantilla"
+              }
+            },
             "title": "Atributos",
-            "description": "Valores de negocio; si se adopta JSONB reservado, _plantilla es administrado por backend. No admitirlo como atributo de entrada."
+            "description": "Valores de negocio proyectados; prohibida clave reservada _plantilla. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
           },
           "fuente": {
             "type": "string",
@@ -3021,7 +3341,15 @@
           },
           "referencia_plantilla": {
             "$ref": "#/components/schemas/ReferenciaPlantilla",
-            "description": "Extensión candidata opcional en esquema por compatibilidad; al elegir E5 debe verificarse id/version. No permite alterar metadatos persistidos."
+            "description": "Obligatoria funcionalmente para formulario nuevo. Opcional en esquema solo para compatibilidad local comprobable; sin referencia no seleccionar E5 silenciosamente. Política de retirada del legado pendiente."
+          },
+          "plantilla_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "deprecated": true,
+            "description": "Campo legado candidato, solo transitorio. Si se admite, exige referencia EQUIPO_5 completa y coincidencia exacta con ID; nunca sustituye id/version; homologar o retirar.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
           }
         },
         "type": "object",
@@ -3032,7 +3360,7 @@
           "fecha_obtencion"
         ],
         "title": "EvidenciaCrear",
-        "description": "RF-04.02 y RF-04.03: dato por tipo de entidad con su procedencia. Al menos uno de id_tipo_entidad o clave_tipo no nulo; si ambos se proporcionan deben referir al mismo tipo activo. id_caso se toma de ruta; id_capturista de autenticación; valor_principal calculado en servidor. ALIAS conocido: plataforma:nombre_usuario; desconocida: solo nombre de usuario, sin plataforma ficticia. fecha_obtencion no futura. Conservar referencia efectiva de plantilla E5; referencia_plantilla es extensión candidata, no metadato persistido confiable del cliente. Atributos son valores de negocio; no aceptar claves reservadas de servidor.",
+        "description": "RF-04.02/03/08. Al menos uno de id_tipo_entidad o clave_tipo no nulo; si ambos, mismo tipo activo. Caso de ruta; autor de sesión; valor_principal semántico en servidor, máximo 500 sin truncar, ALIAS plataforma:usuario o usuario. Fecha de obtención no futura. Referencia efectiva validada y persistida por servidor, nunca aceptar _plantilla cliente. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección.",
         "anyOf": [
           {
             "required": [
@@ -3169,7 +3497,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Solo para seleccion. Valores canónicos de selección; se conserva arreglo de textos compatible con v1.1.0. Si E5 entrega {valor,etiqueta}, propuesta: conservar pares en opciones_detalle; fuera de selección omitir opciones. El null de E5 no obliga a devolver null en E4."
+            "description": "Valores canónicos; conservar correspondencia con opciones_detalle y etiquetas. Opciones no equivalentes no se inventan."
           },
           "multiple": {
             "type": "boolean",
@@ -3182,46 +3510,59 @@
               "$ref": "#/components/schemas/OpcionPlantilla"
             },
             "description": "Propuesta aditiva: pares valor/etiqueta para seleccionar por valor canónico y mostrar etiqueta; mantener correspondencia con opciones. No perder valor original al homologar; representación de origen se decide en adaptador.",
-            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
           },
           "validacion": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Regex compatible revisada o null; no ejecutar expresiones externas arbitrarias.",
+            "description": "Restricción de formato compatible revisada; representación final pendiente YAML; no ejecutar expresiones externas arbitrarias.",
             "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
           },
           "solo_lectura": {
             "type": "boolean",
             "default": false,
-            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
           },
           "oculto": {
             "type": "boolean",
             "default": false,
-            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
           },
           "ayuda": {
             "type": [
               "string",
               "null"
             ],
-            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
           },
           "seccion": {
             "type": [
               "string",
               "null"
             ],
-            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
           },
           "orden": {
             "type": "integer",
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "institucional": {
+            "type": "boolean",
+            "default": false,
+            "description": "Campo de contexto administrado por servidor; id_caso, numero_caso, id_capturista acordados. Restantes en clasificación; no equiparar oculto/solo lectura con institucional."
+          },
+          "fuente": {
+            "description": "Metadato de definición externo, representación por homologar; no reemplaza fuente de evidencia.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+          },
+          "plantilla_destino": {
+            "description": "Metadato de referencia externa; representación y validación pendientes de YAML; no habilita relaciones ni adjuntos automáticos.",
             "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
           }
         },
-        "description": "Definición normalizada E4 conforme al catálogo v0.3; no representa directamente el esquema E5. No incorporar identidad/contexto del servidor ni vínculos/referencias como atributos escalares. Extensiones de presentación candidatas pendientes de revisión con Arturo/Moisés y YAML exacto."
+        "description": "Definición normalizada E4, catálogo v0.4; principal semántico por clave, no primer obligatorio ni marca E5 arbitraria. lista -> seleccion, multiple=true arreglo por elemento. Tipos desconocidos no se convierten a texto automáticamente. Vínculo/evidencia y validación externa requieren homologación, no creación automática de relaciones/archivos. Campos institucionales no obligatorios en UI ni atributos persistidos nuevos."
       },
       "BajaEvidencia": {
         "type": "object",
@@ -3304,7 +3645,12 @@
                   "correo": "contacto@boletos-ficticio.example",
                   "proveedor": "EjemploMail"
                 },
-                "description": "Atributos de negocio autorizados; excluir metadatos internos por defecto."
+                "description": "Atributos de negocio autorizados, sin clave técnica _plantilla; preservar histórico en persistencia y controlar exposición.",
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
               },
               "notas": {
                 "anyOf": [
@@ -3432,8 +3778,8 @@
         "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
       },
       "ReferenciaPlantilla": {
-        "description": "Extensión candidata E4 para verificar la definición mostrada, no define el almacenamiento físico. Si origen EQUIPO_5, id/version deben corresponder a la definición efectivamente autorizada; el servidor valida y conserva la referencia. CATALOGO_LOCAL no tiene id/version E5. Históricos sin referencia no se clasifican retroactivamente.",
-        "x-estado": "PROPUESTA_INTERNA_PENDIENTE",
+        "description": "Referencia permitida en alta: E5 real y vigente o catálogo local explícito sin ID/version. SIN_REFERENCIA solo consulta. Backend valida proyección, vigencia e identidad antes de persistir; no es autorización.",
+        "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION",
         "oneOf": [
           {
             "type": "object",
@@ -3449,22 +3795,16 @@
                   },
                   {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   }
                 ],
-                "description": "Tipo exacto pendiente de YAML E5; conservar valor real sin coerción."
+                "description": "Identidad externa explícita, sin inferir del tipo ni inventar ID; tipo exacto por homologar con YAML E5 (candidato actual usa texto)."
               },
               "version": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                ],
-                "description": "Tipo exacto pendiente de YAML E5; conservar valor real sin coerción."
+                "type": "integer",
+                "minimum": 1,
+                "description": "Versión positiva de definición E5, no versión de evidencia."
               }
             },
             "required": [
@@ -3488,7 +3828,284 @@
             "additionalProperties": false
           }
         ]
+      },
+      "ReferenciaPlantillaConsulta": {
+        "description": "Procedencia histórica registrada; SIN_REFERENCIA exclusivamente cuando no existe la clave _plantilla. No se persiste ni se admite en POST. Referencia dañada se representa mediante null en el campo que usa este esquema, no como otro origen; representación de error propuesta pendiente de homologación.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ReferenciaPlantilla"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "origen": {
+                "type": "string",
+                "const": "SIN_REFERENCIA"
+              }
+            },
+            "required": [
+              "origen"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DefinicionPlantilla": {
+        "description": "Definición proyectada a la clave E4, no esquema externo E5. Local aplicable para CATALOGO_LOCAL y SIN_REFERENCIA con id/version nulos. Para E5, identidad y versión históricas explícitas y exactas; no vacío. Compatibilidad de campo principal y protección requieren validación de aplicación.",
+        "type": "object",
+        "properties": {
+          "origen": {
+            "type": "string",
+            "enum": [
+              "EQUIPO_5",
+              "CATALOGO_LOCAL"
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "clave_tipo": {
+            "type": "string",
+            "enum": [
+              "PERSONA",
+              "ALIAS",
+              "CORREO",
+              "TELEFONO",
+              "DOMINIO",
+              "IP",
+              "PERFIL_RED_SOCIAL",
+              "UBICACION",
+              "ORGANIZACION",
+              "VEHICULO",
+              "IMAGEN",
+              "DOCUMENTO"
+            ]
+          },
+          "campos": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/CampoPlantilla"
+            }
+          }
+        },
+        "required": [
+          "origen",
+          "id",
+          "version",
+          "clave_tipo",
+          "campos"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "origen": {
+                  "const": "EQUIPO_5"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  ],
+                  "description": "Identidad externa explícita, sin inferir del tipo ni inventar ID; tipo exacto por homologar con YAML E5 (candidato actual usa texto)."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Versión positiva de definición E5, no versión de evidencia."
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "id": {
+                  "type": "null"
+                },
+                "version": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "EvidenciaDetalleDelegado": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvidenciaResumen"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "atributos": {
+                "type": "object",
+                "additionalProperties": true,
+                "example": {
+                  "correo": "contacto@boletos-ficticio.example",
+                  "proveedor": "EjemploMail"
+                },
+                "description": "Atributos de negocio autorizados, sin clave técnica _plantilla; preservar histórico en persistencia y controlar exposición.",
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
+              },
+              "notas": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "example": "Hallado en campaña de phishing"
+              },
+              "archivos": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArchivoEvidencia"
+                }
+              },
+              "relaciones": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RelacionEvidencia"
+                }
+              }
+            },
+            "required": [
+              "atributos",
+              "notas",
+              "archivos",
+              "relaciones"
+            ]
+          }
+        ],
+        "description": "Detalle E9 autorizado, sin definición de formulario ni indicadores de edición; referencia explícita solo si autorizada/necesaria. No binarios, claves de almacenamiento ni acceso a descarga. Metadatos de archivos/relaciones visibles según permisos; no autoriza otras rutas."
+      },
+      "ErrorPlantillaVersionConflicto": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_VERSION_CONFLICTO"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version_vigente": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "ErrorPlantillaHistoricaNoDisponible": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_HISTORICA_NO_DISPONIBLE"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "ErrorPlantillaNoDisponible": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_NO_DISPONIBLE"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       }
     }
+  },
+  "x-decisiones-pendientes": {
+    "E1_E2": "Autenticación definitiva, revocación, roles vigentes, montaje único; E9 identificación delegada sin clave y política incluir_contenido; E10 condicionado.",
+    "E5": "YAML/API real, ID exacto, siete proyecciones a nueve tipos, equivalencias, referencias, campos institucionales restantes, filtro activa, validación histórica y UI.",
+    "persistencia": "_plantilla en evidencias.atributos (M09 errata en matriz), no nueva columna. Referencia corrupta null + error es propuesta de contrato, no acuerdo de implementación.",
+    "compatibilidad": "plantilla_id legado y campos auxiliares transitorios sujetos a homologación; no alta E5 implícita.",
+    "custodia": "Servicio único, orden, versiones, transacciones y pruebas PostgreSQL; fechas y etiquetas pendientes.",
+    "pruebas": "No ejecutadas en esta actualización; verificar contrato generado central y plan v0.4."
   }
 }
