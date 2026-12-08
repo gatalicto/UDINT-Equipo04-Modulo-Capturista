@@ -41,6 +41,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-udint_user}:${POSTGRES_PASSWORD:-udint_pass}@db:5432/${POSTGRES_DB:-udint_db}
       EVIDENCIAS_DIR: /data/evidencias
       PLANTILLAS_DIR: /app/plantillas_osint
+      PLANTILLAS_URL: ${PLANTILLAS_URL:-}
       UDINT_RAIZ_REPO: /repo
       JWT_AUTH_ENABLED: 'true'
       JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}

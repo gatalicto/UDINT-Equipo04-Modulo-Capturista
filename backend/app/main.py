@@ -15,6 +15,7 @@ from app.routers import (
     herramientas,
     ia,
     notificaciones,
+    plantillas_compat_demo,
     relaciones,
     reportes,
     usuarios,
@@ -39,6 +40,7 @@ app.include_router(auth.router)
 app.include_router(casos.router)
 app.include_router(admin.router)
 app.include_router(capturista.router)
+app.include_router(plantillas_compat_demo.router)
 app.include_router(reportes.router)
 app.include_router(herramientas.router)
 app.include_router(consultor.router)
