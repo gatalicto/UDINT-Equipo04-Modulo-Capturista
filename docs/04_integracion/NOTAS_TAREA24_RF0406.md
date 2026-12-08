@@ -33,3 +33,15 @@ Archivos candidatos: backend/app/routers/relaciones.py, frontend/src/components/
 - Reutilización prevista de backend/tests/capturista/conftest.py de Juan (cliente, crear, sesion_bd), no copiarlo sin homologar Base/get_db/modelos/router montado; usa SQLite y custodia candidata usa SQL PostgreSQL. Alta de fixture deberá enviar referencia CATALOGO_LOCAL explícita. Mantener un solo conjunto de fixtures tras acuerdo. No crear conftest duplicado ni afirmar que el test candidato ya se puede importar.
 - Pendientes H24-01–06/08–10: estructura definitiva, imports, seguridad común, concurrencia de caso/asignación, baja con extremo inactivo (propuesta), montaje del grafo en frontend/src/modules/capturista/components, fixtures, ejecución PostgreSQL y UI. H24-07 implementado en candidato, pendiente integración visual. H24-09 avanzado parcialmente.
 - No se sustituyen los archivos montados de Juan/Moi ni se elimina ningún duplicado antes del acuerdo. Sin cambios en migración, OpenAPI, plan v0.4, repositorio central ni fork. Pruebas relacionadas: PI-08/10/20/22/23, PU-39/65, PA-15/23.
+
+
+## Consolidación inicial — 07/12/2026
+
+Acuerdo comunicado por Héctor: los cuatro integrantes adoptan la estructura propuesta por Juan Francisco: modelos y esquemas E4 en app/models_evidencias.py y app/schemas_evidencias.py, routers en app/routers, servicios con prefijo evidencias_, pruebas en backend/tests/capturista y frontend en frontend/src/modules/capturista. Reutilizar Base, get_db, modelos institucionales y autenticación central. La ubicación final de configuración y respuestas sigue pendiente. La baja lógica de relaciones activas con extremo inactivo queda aprobada, condicionada a autorización de escritura y custodia de ambos extremos. Grafo exclusivamente activo. Visibilidad de vínculos históricos en detalle humano pendiente de Arturo/Moi (A10/MO10).
+
+Rama exclusiva `consolidacion-equipo4` creada desde `833087f1b4c4398aee14b576c21892bb3b22d487`:
+- `c0f7741`: incorpora grafo v0.3 en frontend/src/modules/capturista/components/GrafoRelaciones.jsx, adapta import de tipos.js.
+- `ac479fd`: adapta imports de relaciones.py a modelos/esquemas E4 y servicios prefijados; conserva app.respuestas.ok pendiente de decisión común. Los servicios nuevos deben ser aportados por sus responsables; no es todavía ejecutable.
+- `af1a700`: traslada tests/test_relaciones.py a backend/tests/capturista/test_relaciones.py, usa capturista.conftest y modelos compartidos; amplía escenario de extremo inactivo con baja y custodia de ambos extremos. 20 funciones, 23 casos previstos, no ejecutados.
+
+Pendientes: Juan debe homologar conftest (actualmente SQLite y app.capturista), crear explícitamente con CATALOGO_LOCAL, montaje, seguridad y bloqueo caso/asignación; Arturo debe aportar servicios prefijados, modelos y esquemas; Moi debe verificar grafo integrado y resolver MO01–MO11 pendientes. No borrar copias hasta comprobar equivalencias, referencias y pruebas; no recopilar a la vez árboles duplicados. PostgreSQL aislado con migraciones y pruebas de concurrencia/atomicidad pendientes. No se modifica main, fork, central, SQL ni OpenAPI. No se ejecutó pytest ni build.
