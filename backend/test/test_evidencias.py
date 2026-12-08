@@ -7,6 +7,7 @@ Requiere una base DESECHABLE con las migraciones ya aplicadas:
 import hashlib
 import os
 import uuid
+from unittest.mock import patch
 
 import jwt
 import pytest
@@ -146,6 +147,7 @@ def test_flujo_completo(e):
     d = det["definicion_plantilla"]
     assert set(d) == {"origen", "id", "version", "clave_tipo", "campos"}
     assert d["origen"] == "CATALOGO_LOCAL" and d["clave_tipo"] == "CORREO"
+    assert d["id"] is None and d["version"] is None
 
     lista = e.api.get(f"{B}/casos/{e.caso}/evidencias", headers=e.h_cap).json()
     assert lista["data"]["total"] == 1
@@ -159,7 +161,7 @@ def test_flujo_completo(e):
     assert r.status_code == 201, r.text
     arch = r.json()["data"]
     assert arch["nombre_original"] == "captura.png"
-    assert arch["tipo_mime"] == "image/png"  # por firma, no por lo declarado
+    assert arch["tipo_mime"] == "image/png"
     assert arch["hash_sha256"] == hashlib.sha256(PNG).hexdigest()
     base = f"{B}/archivos/{arch['id_archivo']}"
 
@@ -218,12 +220,12 @@ def test_permisos(e):
     assert e.api.get(ruta, headers=e.h_admin).status_code == 200
     assert e.correo(e.h_ajeno).status_code == 403
     assert e.correo(e.h_consultor).status_code == 403
-    assert e.correo(e.h_admin).status_code == 201  # ADMIN global
+    assert e.correo(e.h_admin).status_code == 201
     assert e.correo(caso=e.caso_pausa).status_code == 409
     assert e.correo(e.h_admin, caso=e.caso_pausa).status_code == 409
     assert e.correo(caso=999999).status_code == 404
     url = f"{B}/casos/{e.caso}/evidencias?incluir_contenido=true"
-    assert e.api.get(url, headers=e.h_admin).status_code == 401  # falta clave
+    assert e.api.get(url, headers=e.h_admin).status_code == 401
     mala = {**e.h_admin, "X-API-Key": "clave-invalida"}
     assert e.api.get(url, headers=mala).status_code == 403
     assert e.api.get(f"{B}/casos/{e.caso}/evidencias", headers=mala).status_code == 403
@@ -234,16 +236,14 @@ def test_permisos(e):
 
     ev = e.correo().json()["data"]["id_evidencia"]
     e.crear_clave("clave-de-prueba-e9")
-    buena = {**e.h_inv, "X-API-Key": "clave-de-prueba-e9"}  # JWT del usuario + clave
+    buena = {**e.h_inv, "X-API-Key": "clave-de-prueba-e9"}
     r = e.api.get(url, headers=buena)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["items"][0]["atributos"]["correo"]
     assert e.api.get(f"{B}/evidencias/{ev}", headers=buena).status_code == 200
-    # la clave no amplía permisos
     assert e.api.get(url, headers={**e.h_ajeno, "X-API-Key": "clave-de-prueba-e9"}).status_code == 403  # fmt: skip
     for metodo, url in (("get", f"/evidencias/{ev}/custodia"),):
         assert getattr(e.api, metodo)(B + url, headers=e.h_ajeno).status_code == 403
-    # el capturista asignado solo como INVESTIGADOR no escribe
     assert e.api.patch(f"{B}/evidencias/{ev}/baja", json={"motivo": "Intento"},
                        headers=_token(0, "CAPTURISTA")).status_code == 403  # fmt: skip
 
@@ -324,7 +324,7 @@ def test_filtros_y_pendiente_de_archivo(e):
     assert total("") == 3
     assert total("tipo=dominio") == 1
     assert total("q=boletos") == 1
-    assert total("q=%25") == 0  # el comodín se trata como texto
+    assert total("q=%25") == 0
     assert total("desde=2026-11-24&hasta=2026-11-30") == 1
     assert total("con_archivo=false") == 3 and total("con_archivo=true") == 0
     assert total(f"id_capturista={e.id_cap}") == 3 and total("id_capturista=0") == 0
@@ -360,12 +360,11 @@ def test_relaciones_de_companero_usan_mis_interfaces(e):
 
 
 def test_atributos_historicos_y_referencias(e):
-    # CATALOGO_LOCAL no admite id ni version de E5
     r = e.correo(referencia_plantilla={"origen": "CATALOGO_LOCAL", "id": "correo", "version": 1})
     assert r.status_code == 422
     ev = e.correo().json()["data"]["id_evidencia"]
     ruta = f"{B}/evidencias/{ev}"
-    with e.bd.begin() as con:  # evidencia histórica: sin _plantilla y con un atributo ajeno a la plantilla
+    with e.bd.begin() as con:
         con.execute(
             text(
                 "UPDATE evidencias SET atributos = (atributos - '_plantilla')"
@@ -381,8 +380,90 @@ def test_atributos_historicos_y_referencias(e):
 
     assert put({"correo": "nuevo@ficticio.example", "legacy": "y"}).status_code == 422
     assert put({"correo": "nuevo@ficticio.example", "inventado": 1}).status_code == 422
-    assert put({"correo": "nuevo@ficticio.example"}).status_code == 200  # legacy se conserva
+    assert put({"correo": "nuevo@ficticio.example"}).status_code == 200
     det = e.api.get(ruta, headers=e.h_admin).json()["data"]
     assert det["atributos"]["legacy"] == "x"
     assert det["referencia_plantilla"] == {"origen": "SIN_REFERENCIA"}
-    assert put({"correo": "nuevo@ficticio.example", "legacy": "x"}).status_code == 400  # sin cambios
+    assert put({"correo": "nuevo@ficticio.example", "legacy": "x"}).status_code == 400
+
+
+def test_rechazo_metadatos_plantilla_y_campos_ocultos_en_api(e):
+    # Cliente intenta inyectar _plantilla en POST -> 422
+    r = e.correo(
+        atributos={
+            "correo": "contacto@ficticio.example",
+            "_plantilla": {"origen": "EQUIPO_5", "id": "correo", "version": 1},
+        }
+    )
+    assert r.status_code == 422
+
+    ev = e.correo().json()["data"]["id_evidencia"]
+    ruta = f"{B}/evidencias/{ev}"
+
+    # Cliente intenta alterar _plantilla en PUT -> 422
+    r = e.api.put(
+        ruta,
+        json={
+            "motivo": "Intento spoof",
+            "atributos": {
+                "correo": "nuevo@ficticio.example",
+                "_plantilla": {"origen": "CATALOGO_LOCAL"},
+            },
+        },
+        headers=e.h_cap,
+    )
+    assert r.status_code == 422
+
+    # Metadatos dañados en BD -> REFERENCIA_INVALIDA y edición bloqueada (409)
+    with e.bd.begin() as con:
+        con.execute(
+            text(
+                "UPDATE evidencias SET atributos = atributos ||"
+                " '{\"_plantilla\": {\"origen\": \"DESCONOCIDO\"}}'::jsonb"
+                " WHERE id_evidencia = :i"
+            ),
+            {"i": ev},
+        )
+    det = e.api.get(ruta, headers=e.h_cap).json()["data"]
+    assert det["referencia_plantilla"] == {"origen": "REFERENCIA_INVALIDA"}
+    assert det["edicion_habilitada"] is False
+    assert det["definicion_plantilla"] is None
+    put_bloq = e.api.put(
+        ruta,
+        json={"motivo": "Intento editar corrupto", "notas": "x"},
+        headers=e.h_cap,
+    )
+    assert put_bloq.status_code == 409
+    assert put_bloq.json()["detail"]["codigo"] == "PLANTILLA_HISTORICA_NO_DISPONIBLE"
+
+
+def test_proyeccion_e5_en_endpoints_postgres(e):
+    cuenta_e5 = {
+        "id": "cuenta",
+        "tipo_entidad": "cuenta",
+        "version": 1,
+        "activa": True,
+        "campos": [
+            {"nombre": "id_caso", "tipo_dato": "numero", "obligatorio": True, "solo_lectura": True, "oculto": True},
+            {"nombre": "nombre_usuario", "tipo_dato": "texto", "obligatorio": True},
+            {"nombre": "plataforma", "tipo_dato": "lista", "obligatorio": True, "opciones": ["Instagram", "X (Twitter)"]},
+            {"nombre": "url_perfil", "tipo_dato": "url", "obligatorio": True},
+        ],
+    }
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=cuenta_e5):
+        r_alias = e.api.post(
+            f"{B}/casos/{e.caso}/evidencias",
+            json={
+                "clave_tipo": "ALIAS",
+                "referencia_plantilla": {"origen": "EQUIPO_5", "id": "cuenta", "version": 1},
+                "atributos": {"nombre_usuario": "@usuario_demo", "plataforma": "Instagram"},
+                "fuente": "Perfil público",
+                "herramienta": "Sherlock",
+                "fecha_obtencion": "2026-12-01T10:00:00Z",
+            },
+            headers=e.h_cap,
+        )
+    assert r_alias.status_code == 201, r_alias.text
+    data_alias = r_alias.json()["data"]
+    assert data_alias["valor_principal"] == "Instagram:@usuario_demo"
+    assert data_alias["referencia_plantilla"] == {"origen": "EQUIPO_5", "id": "cuenta", "version": 1}
