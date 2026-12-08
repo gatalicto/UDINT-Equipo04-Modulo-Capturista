@@ -1,0 +1,4015 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "UDINT - Módulo Capturista: casos asignados y evidencia (Equipo 4)",
+    "description": "Contrato objetivo de entrega documental E4 (Tarea 13, 08/12/2026). Conserva 19 rutas y 21 operaciones, incluida /health de E1. Alineado con 01_Alcance_y_Delimitacion.md y 06_Requerimientos_e_Historias_de_Usuario.md v0.5. E1 soporte institucional, E2 autenticación existente, E3 resumen humano y E5 plantillas vigentes/históricas en alcance; E7 sin acceso directo, E8 compatibilidad SQL. E9/E10 delegación fuera de entrega. Éxitos {ok:true,data,mensaje}; errores FastAPI {detail:...}; descarga binaria y /health exceptuados. Especificación objetivo, no descripción certificada de API desplegada. El código E4 se conserva en el repositorio exclusivo; el PR central es documental según comunicación del equipo. Persisten diferencias de implementación, especialmente referencia_plantilla, históricos E5 y A23–A33. Consultar reporte de pruebas y limitaciones; no relajar esquemas para ocultar fallos.",
+    "version": "1.4.0",
+    "x-estado": "CONTRATO_OBJETIVO_ENTREGA_DOCUMENTAL_CON_LIMITACIONES_PENDIENTES_DE_HOMOLOGACION",
+    "x-base-documental": {
+      "contrato_anterior": "1.3.1",
+      "contrato_anterior_blob": "28a4c9abe4190e699db8e6f9219d9d17bf1676fe",
+      "alcance": "01_Alcance_y_Delimitacion.md v0.5",
+      "requerimientos": "06_Requerimientos_e_Historias_de_Usuario.md v0.5",
+      "modelo": "v0.4",
+      "catalogo": "v0.4",
+      "plan_pruebas": "v0.4 (112 escenarios diseñados)",
+      "migracion_blob": "318cf28a80048df378b0e9ff5fb8cb77e1634403",
+      "repo_codigo": "https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/consolidacion-equipo4",
+      "corte_publicacion_correcciones": "a84a75cfc1b829139c96e7f216a59b9c189de0f5",
+      "nota": "Corte de publicación previamente comprobado, no SHA acreditado de ejecución integrada."
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000",
+      "description": "Entorno integrado local de referencia; no acredita despliegue ni fusión del código E4 al central."
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/capturista/casos-asignados": {
+      "get": {
+        "tags": [
+          "Capturista: casos y catálogos"
+        ],
+        "summary": "Listar Casos Asignados",
+        "description": "CAPTURISTA: solo asignaciones activas; ADMINISTRADOR: todos los casos sin requerir asignación, roles_en_caso=[] y fecha_asignacion=null si no tiene asignación. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Filtros q (folio/título) y estatus.\n\nadmite_captura se propone como indicador derivado de rol/asignación/estatus para UI; no sustituye validación backend. No inventar asignaciones.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "listar_casos_asignados_api_v1_capturista_casos_asignados_get",
+        "parameters": [
+          {
+            "name": "estatus",
+            "in": "query",
+            "required": false,
+            "description": "Filtra por estatus del caso",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ABIERTO",
+                    "EN INVESTIGACION",
+                    "EN PAUSA",
+                    "CERRADO"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Estatus"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Folio o título",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de casos asignados al usuario autenticado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CasoAsignado"
+                      }
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Casos asignados obtenidos correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/tipos-entidad": {
+      "get": {
+        "tags": [
+          "Capturista: casos y catálogos"
+        ],
+        "summary": "Listar Tipos Entidad",
+        "description": "Catálogo de 12 tipos activos E4 (44 campos locales sin cambios SQL); siete definiciones E5 proyectadas a nueve claves según catálogo v0.4; VEHICULO, IMAGEN, DOCUMENTO locales. ADMINISTRADOR/CAPTURISTA autenticados; CONSULTOR directo denegado; no autoriza acceso a casos ni delegados. E5 JWT, ID explícito del detalle coincide con solicitado, versión positiva, tipo/proyección, activa y principal semántico; no ofrecer definición incompleta/incompatible/inactiva. Respaldo local explícito cuando ausencia, incompatibilidad o caída admisible, sin encubrir 401/403. Campos normalizados y referencia coherente; YAML y API real pendientes.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "listar_tipos_entidad_api_v1_capturista_tipos_entidad_get",
+        "responses": {
+          "200": {
+            "description": "Catálogo de tipos de entidad OSINT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TipoEntidadCatalogo"
+                      }
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Catálogo de tipos de entidad obtenido correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-dependencia-e5": {
+          "estado": "ACUERDO_FUNCIONAL_CONFIRMADO_HOMOLOGACION_Y_PRUEBAS_PENDIENTES",
+          "rutas": [
+            {
+              "metodo": "GET",
+              "ruta": "/api/v1/plantillas",
+              "filtros": [
+                "tipo_entidad",
+                "activa"
+              ],
+              "respuesta": "{total,data:[{id,nombre,tipo_entidad,version,activa}]}"
+            },
+            {
+              "metodo": "GET",
+              "ruta": "/api/v1/plantillas/{id}",
+              "respuesta": "Definición con campos[]"
+            },
+            {
+              "metodo": "GET",
+              "ruta": "/api/v1/plantillas/{id}/versiones/{version}",
+              "respuesta": "Definición histórica exacta e inmutable; 404 si no existe"
+            }
+          ],
+          "autenticacion": "Authorization: Bearer JWT del usuario",
+          "errores": "401/404 {error,codigo}",
+          "yaml": "openapi_plantillas.yaml v1.0.0 reportado por E5; no revisado",
+          "mock": "Prism sin prefijo /api/v1 según E5"
+        }
+      }
+    },
+    "/api/v1/capturista/etiquetas": {
+      "get": {
+        "tags": [
+          "Capturista: casos y catálogos"
+        ],
+        "summary": "Listar Etiquetas",
+        "operationId": "listar_etiquetas_api_v1_capturista_etiquetas_get",
+        "responses": {
+          "200": {
+            "description": "Lista de etiquetas disponibles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Etiqueta"
+                      }
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Etiquetas obtenidas correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Catálogo de etiquetas. ADMINISTRADOR ve catálogo global; CAPTURISTA con asignación activa compatible ve únicamente nombres asociados a evidencias activas de casos autorizados; sin casos, lista vacía. No devuelve asociaciones, conteos ni casos ajenos; CONSULTOR denegado. H24-06.2 publicada en 56cbad7; política global de reutilización, color, colisiones e inferencia residual pendiente de acuerdo y validación. No declarar H24-06 completo.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/casos/{id_caso}/evidencias": {
+      "get": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Buscar Evidencias",
+        "description": "RF-04.07: buscar y filtrar evidencia de un caso. ADMINISTRADOR global; CAPTURISTA con asignación activa compatible CAPTURISTA o INVESTIGADOR para lectura. CONSULTOR directo denegado. Paginación page=1, limit=20, máximo 100; bajas excluidas por defecto. Desde/hasta por fecha_obtencion inclusiva, zona horaria pendiente de homologar; rango invertido 422. q sobre valor principal, atributos de negocio sin _plantilla, fuente, herramienta y notas; escapar comodines, combinar etiqueta independiente. No inferir datos de casos ajenos. incluir_contenido=true agrega atributos y notas autorizados a la consulta humana; false/omisión conserva resumen. Este parámetro es objetivo contractual pendiente de verificación, no autorización delegada.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "buscar_evidencias_api_v1_capturista_casos__id_caso__evidencias_get",
+        "parameters": [
+          {
+            "name": "id_caso",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Caso",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Texto libre",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "description": "Clave del tipo, p. ej. CORREO",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "etiqueta",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Etiqueta"
+            }
+          },
+          {
+            "name": "id_capturista",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Capturista"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "description": "Fecha de obtención inicial",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Desde"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "description": "Fecha de obtención final",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hasta"
+            }
+          },
+          {
+            "name": "con_archivo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Con Archivo"
+            }
+          },
+          {
+            "name": "incluir_bajas",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Incluir Bajas"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "incluir_contenido",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Consulta humana autorizada: true añade atributos de negocio y notas sin binarios ni _plantilla; false u omisión conserva resumen. Implementación pendiente de homologación; no habilita E9/E10."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista paginada de evidencias del caso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ListaEvidenciasPaginada"
+                        },
+                        {
+                          "$ref": "#/components/schemas/ListaEvidenciasConContenido"
+                        }
+                      ],
+                      "description": "Esquema depende del parámetro incluir_contenido; false devuelve resumen sin atributos ni notas, true agrega ambos."
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Evidencias obtenidas correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Registrar Evidencia",
+        "description": "RF-04.02 y RF-04.03: alta de un dato con fuente, herramienta, fecha de obtención y capturista (el capturista es siempre el usuario de la sesión).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nValidar tipo activo, metadatos obligatorios y fecha no futura. IMAGEN/DOCUMENTO se pueden registrar pendientes de adjunto; no considerar completos hasta cargar archivo válido. ALTA versión 1. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. ALIAS plataforma:usuario o usuario; principal semántico según catálogo v0.4. Referencia E5 completa, explícita, vigente y compatible, o CATALOGO_LOCAL explícito; SIN_REFERENCIA no es alta (422). Sin referencia solo compatibilidad local comprobable; campo legado plantilla_id no sustituye referencia. 409 PLANTILLA_VERSION_CONFLICTO con version_vigente cuando conocida; 503 PLANTILLA_NO_DISPONIBLE si E5 seleccionado no recuperable/incompleto; 401/403 se propagan, nunca fallback silencioso.  id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección. Registrar referencia efectiva en ALTA versión 1, sin mutación/custodia de éxito en rechazo.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "registrar_evidencia_api_v1_capturista_casos__id_caso__evidencias_post",
+        "parameters": [
+          {
+            "name": "id_caso",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Caso",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenciaCrear"
+              },
+              "examples": {
+                "local": {
+                  "summary": "Alta local explícita",
+                  "value": {
+                    "clave_tipo": "CORREO",
+                    "atributos": {
+                      "correo": "contacto@example.com"
+                    },
+                    "fuente": "Registro ficticio",
+                    "herramienta": "Revisión manual",
+                    "fecha_obtencion": "2026-12-07T12:00:00Z",
+                    "referencia_plantilla": {
+                      "origen": "CATALOGO_LOCAL"
+                    }
+                  }
+                },
+                "equipo5": {
+                  "summary": "Alta E5 (ID ilustrativo)",
+                  "value": {
+                    "clave_tipo": "TELEFONO",
+                    "atributos": {
+                      "numero": "+524440001234"
+                    },
+                    "fuente": "Registro ficticio",
+                    "herramienta": "Revisión manual",
+                    "fecha_obtencion": "2026-12-07T12:00:00Z",
+                    "referencia_plantilla": {
+                      "origen": "EQUIPO_5",
+                      "id": "telefono-demo",
+                      "version": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Evidencia creada y registrada en cadena de custodia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EvidenciaDetalle"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Evidencia registrada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictoAltaPlantilla"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/PlantillaNoDisponible"
+          }
+        },
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}": {
+      "get": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Consultar Evidencia",
+        "operationId": "consultar_evidencia_api_v1_capturista_evidencias__id_evidencia__get",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detalle completo de la evidencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EvidenciaDetalle"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Evidencia obtenida correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Detalle humano autorizado: ADMINISTRADOR global o CAPTURISTA con asignación activa compatible CAPTURISTA/INVESTIGADOR; CONSULTOR directo denegado. Conserva metadatos autorizados de archivos y relaciones, no binarios ni clave de almacenamiento; relaciones activas históricas pueden tener extremos inactivos del mismo caso. Separar _plantilla de atributos de negocio. Incluye referencia_plantilla, definicion_plantilla, edicion_habilitada y error_plantilla_historica. E5 exige histórico exacto ID/version/tipo proyectado y campos válidos; local y SIN_REFERENCIA usan definición local comprobable (id/version null). SIN_REFERENCIA solo si no existe metadato; nunca alta ni reclasificación automática. Si histórica no recuperable/incompatible o referencia dañada: lectura autorizada preservada, definición null, edición false y mensaje; referencia null para corrupción es representación objetivo pendiente de homologar. Propagar 401/403 E5. Estos campos siguen siendo exigibles aunque la implementación actual no cumpla.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Modificar Evidencia",
+        "description": "Cambio con motivo obligatorio; guarda el antes y el después (RF-04.05).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo 5–500 caracteres, incremento de versión y cambios antes/después en custodia; 400 sin cambios efectivos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido. Resolver la definición histórica exacta antes de cualquier edición; si no compatible, 409 PLANTILLA_HISTORICA_NO_DISPONIBLE incluso para notas. Conservar procedencia, atributos históricos intactos y huérfanos, proteger ocultos/solo lectura y _plantilla; no cambiar tipo. Comparación estricta de tipo JSON, sin revalidar o truncar intactos. Omitir atributos si no cambian; opcionales editables según formulario completo en homologación.  id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección. No alterar datos, versión ni custodia de éxito ante rechazo; cambio válido incrementa versión y registra antes/después en misma transacción.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "modificar_evidencia_api_v1_capturista_evidencias__id_evidencia__put",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenciaActualizar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Evidencia actualizada (nueva versión registrada en custodia)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EvidenciaDetalle"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Evidencia actualizada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictoEdicionPlantilla"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/baja": {
+      "patch": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Dar De Baja Evidencia",
+        "description": "Baja lógica: la evidencia y su historial se conservan (sin borrado físico).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nMotivo requerido; incremento de versión; conservar evidencia, adjuntos e historial. DELETE físico no implementado (405). CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "dar_de_baja_evidencia_api_v1_capturista_evidencias__id_evidencia__baja_patch",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Motivo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Evidencia marcada como inactiva (baja lógica)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BajaEvidencia"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Evidencia dada de baja lógicamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/custodia": {
+      "get": {
+        "tags": [
+          "Capturista: evidencia"
+        ],
+        "summary": "Consultar Cadena Custodia",
+        "description": "Historial completo de altas y cambios de la evidencia (RF-04.05).\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9/E10. Consulta de custodia registrada en bitácora institucional; no crea una nueva acción de custodia.\n\nOrden de API ascendente por id_movimiento; UI puede invertir presentación. Actor real y versión vigente; no agregar acciones al CHECK.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "consultar_cadena_custodia_api_v1_capturista_evidencias__id_evidencia__custodia_get",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de movimientos inmutables de cadena de custodia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MovimientoCustodia"
+                      }
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Cadena de custodia obtenida correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA_SENSIBLE",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/archivos": {
+      "post": {
+        "tags": [
+          "Capturista: archivos"
+        ],
+        "summary": "Cargar Archivo",
+        "description": "Sube un archivo adjunto, valida tipo MIME, firma binaria y tamaño, y calcula su hash SHA-256 (RF-04.04).\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nmultipart/form-data, campo archivo; máximo 20 MB configurable; PDF, PNG, JPG, GIF, WEBP, TXT, CSV, JSON, DOCX, XLSX según tipo permitido. IMAGEN solo imágenes. EVIDENCIAS_DIR privado, hash calculado por servidor. 413 tamaño; 415 tipo; 422 vacío. Compensar almacenamiento si falla BD. Criterio interno v0.4: CARGA_ARCHIVO registra versión de evidencia vigente, sin incrementarla por sí sola; homologación y pruebas pendientes. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "cargar_archivo_api_v1_capturista_evidencias__id_evidencia__archivos_post",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_cargar_archivo_api_v1_capturista_evidencias__id_evidencia__archivos_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Archivo cargado con hash SHA-256 calculado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ArchivoEvidencia"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Archivo cargado correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLargeError"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaTypeError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/archivos/{id_archivo}/verificacion": {
+      "get": {
+        "tags": [
+          "Capturista: archivos"
+        ],
+        "summary": "Verificar Integridad",
+        "description": "Recalcula el hash SHA-256 del archivo en disco y lo compara contra el valor registrado en BD.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9/E10.\n\n200 con integro=false si hash no coincide; 410 si archivo no existe; auditar verificación. No devuelve el archivo. Registrar VERIFICACION_HASH y auditoría conforme al resultado.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "verificar_integridad_api_v1_capturista_archivos__id_archivo__verificacion_get",
+        "parameters": [
+          {
+            "name": "id_archivo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Archivo",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado de la verificación de integridad SHA-256",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/VerificacionArchivo"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Verificación de integridad completada"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "410": {
+            "$ref": "#/components/responses/GoneError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA_SENSIBLE",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/archivos/{id_archivo}/descarga": {
+      "get": {
+        "tags": [
+          "Capturista: archivos"
+        ],
+        "summary": "Descargar Archivo",
+        "description": "Descarga con sesión; antes de entregarlo se comprueba el hash. Si no coincide, no se entrega (409) y queda registrado en la custodia.\n\nLectura sensible (acuerdo E3): ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA o INVESTIGADOR en el caso. Sin escrituras de evidencia para INVESTIGADOR únicamente; lectura permitida en EN PAUSA/CERRADO conforme a autorización. CONSULTOR directo denegado por acuerdo E7 incluso con asignación contextual. Registrar actor y operación; no admite llamadas delegadas E9/E10.\n\n409 si alterado, 410 si ausente; registrar resultado. El header X-Hash-SHA256 contiene 64 caracteres hexadecimales. Registrar DESCARGA_ARCHIVO según resultado, verificación y auditoría; no afirmar entrega exitosa si fue denegada.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "descargar_archivo_api_v1_capturista_archivos__id_archivo__descarga_get",
+        "parameters": [
+          {
+            "name": "id_archivo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Archivo",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archivo verificado. El Content-Type es el MIME del archivo (image/png, application/pdf, etc.).",
+            "headers": {
+              "X-Hash-SHA256": {
+                "description": "Hash SHA-256 verificado del archivo entregado",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Nombre original del archivo como attachment",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "410": {
+            "$ref": "#/components/responses/GoneError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA_SENSIBLE",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/tipos-relacion": {
+      "get": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Listar Tipos Relacion",
+        "operationId": "listar_tipos_relacion_api_v1_capturista_tipos_relacion_get",
+        "responses": {
+          "200": {
+            "description": "Catálogo de tipos de relación sugeridos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "example": "USA_CORREO"
+                      }
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Tipos de relación obtenidos correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Catálogo de tipos sugeridos para ADMINISTRADOR y CAPTURISTA autenticados; no contiene datos de casos. CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/relaciones": {
+      "post": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Relacionar Evidencias",
+        "operationId": "relacionar_evidencias_api_v1_capturista_evidencias__id_evidencia__relaciones_post",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelacionCrear"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Relación creada entre dos evidencias del mismo caso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RelacionEvidencia"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Relación registrada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Relacionar Evidencias\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nDos evidencias distintas activas del mismo caso. 422 autorrelación o distinto caso; 409 duplicado activo del mismo tipo en cualquier dirección o extremo dado de baja. Registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/relaciones/{id_relacion}/baja": {
+      "patch": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Quitar Relacion",
+        "operationId": "quitar_relacion_api_v1_capturista_relaciones__id_relacion__baja_patch",
+        "parameters": [
+          {
+            "name": "id_relacion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Relacion",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Motivo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Relación dada de baja lógicamente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BajaRelacion"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Relación dada de baja correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Quitar Relacion\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nBaja lógica y motivo obligatorio; registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nSe permite la baja lógica de una relación activa con uno o ambos extremos inactivos, siempre que ambos pertenezcan al mismo expediente y el usuario humano esté autorizado a escribir en un caso editable. Registrar custodia de ambos extremos sin modificar su estado ni versión. El grafo conserva exclusivamente nodos y relaciones activos con ambos extremos activos.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/casos/{id_caso}/grafo": {
+      "get": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Grafo Del Caso",
+        "description": "Nodos y aristas para visualizar relaciones; componente frontend propio candidato.\n\nLectura: ADMINISTRADOR global; CAPTURISTA con asignación activa al caso (incluido rol contextual INVESTIGADOR para lectura/análisis). CONSULTOR directo denegado por acuerdo mutuo con E7, incluso con asignación contextual INVESTIGADOR; usa vistas y API propias E7. Los filtros no amplían permisos.\n\nNodos de evidencias activas autorizadas y aristas activas con ambos extremos activos visibles.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "grafo_del_caso_api_v1_capturista_casos__id_caso__grafo_get",
+        "parameters": [
+          {
+            "name": "id_caso",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Caso",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nodos y aristas de las evidencias del caso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/GrafoCaso"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Grafo obtenido correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/etiquetas": {
+      "post": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Etiquetar Evidencia",
+        "operationId": "etiquetar_evidencia_api_v1_capturista_evidencias__id_evidencia__etiquetas_post",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtiquetaAsignar"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Etiqueta asignada a la evidencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Etiqueta"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Etiqueta asignada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "description": "Etiquetar Evidencia\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nNormalizar etiqueta y validar paleta; registrar ETIQUETA en custodia. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/evidencias/{id_evidencia}/etiquetas/{id_etiqueta}": {
+      "delete": {
+        "tags": [
+          "Capturista: relaciones y etiquetas"
+        ],
+        "summary": "Quitar Etiqueta",
+        "description": "Quitar una etiqueta no borra evidencia; el cambio queda en la custodia.\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nSolo elimina asociación; registra QUITAR_ETIQUETA. No elimina evidencia ni etiqueta del catálogo. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "quitar_etiqueta_api_v1_capturista_evidencias__id_evidencia__etiquetas__id_etiqueta__delete",
+        "parameters": [
+          {
+            "name": "id_evidencia",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Evidencia",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id_etiqueta",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Etiqueta",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta retirada de la evidencia",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EtiquetaRetirada"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Etiqueta retirada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "ESCRITURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/casos/{id_caso}/resumen": {
+      "get": {
+        "tags": [
+          "Capturista: integración"
+        ],
+        "summary": "Resumen Evidencia Caso",
+        "description": "Resumen de evidencia por caso para E3, dentro de data. ADMINISTRADOR global o CAPTURISTA con asignación activa compatible CAPTURISTA/INVESTIGADOR; CONSULTOR directo denegado. Totales activos sin duplicación: evidencias activas, archivos activos de evidencias activas y relaciones activas con ambos extremos activos del mismo caso. Caso vacío: totales cero, ultima_captura null, capturistas y por_tipo_entidad vacíos. E10 reutilización delegada queda fuera de entrega; no se añade ruta ni se modifica resumen humano.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "resumen_evidencia_caso_api_v1_capturista_casos__id_caso__resumen_get",
+        "parameters": [
+          {
+            "name": "id_caso",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id Caso",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumen consolidado previsto para E3",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResumenEvidenciaCaso"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Operación realizada correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "LECTURA",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/capturista/estadisticas": {
+      "get": {
+        "tags": [
+          "Capturista: integración"
+        ],
+        "summary": "Estadisticas Evidencia",
+        "description": "Estadísticas propias E4: solo ADMINISTRADOR (criterio interno v0.4); sin acceso delegado E9/E10. E8 consulta tablas compartidas activas directamente; no depende de esta ruta. Filtros id_caso, desde, hasta: actividad por fecha_registro de evidencia y fecha_carga de archivo; zona horaria, inclusividad y conteos por homologar; 422 rango invertido. Archivos_sha256 cuenta registros activos con hash por usuario de carga, no verificación de bytes ni necesariamente autor de evidencia.\n\nEntrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega.",
+        "operationId": "estadisticas_evidencia_api_v1_capturista_estadisticas_get",
+        "parameters": [
+          {
+            "name": "id_caso",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id Caso"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Desde"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Hasta"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estadísticas administrativas previstas del módulo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "data",
+                    "mensaje"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "example": true,
+                      "const": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/EstadisticasEvidencia"
+                    },
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Estadísticas de evidencias obtenidas correctamente"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        },
+        "x-autorizacion": "ADMINISTRADOR",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Sistema"
+        ],
+        "summary": "Health Check",
+        "operationId": "health_check_health_get",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Estado operativo del backend central",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCentral"
+                }
+              }
+            }
+          }
+        },
+        "description": "Ruta compartida de E1. No es endpoint propio del E4, se conserva como referencia de compatibilidad. La respuesta status/modulos corresponde al backend central revisado; no demuestra que E4 esté integrado."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT humano de autenticación institucional app.auth_jwt, usuario activo, rol vigente y revocación según controles centrales. Reutilizar E2 sin autenticación paralela. JWT_AUTH_ENABLED=true requerido para validar seguridad de entrega; modo desarrollo no acredita autenticación real. Entrega: solo JWT humano autorizado. Con JWT obligatorio, ausencia o invalidez produce 401 aun con X-API-Key; JWT válido con X-API-Key presente (incluso vacía) o token delegado sin clave produce 403. EVIDENCIAS_DELEGACION_HABILITADA=false. No habilitar delegación en esta entrega."
+      }
+    },
+    "responses": {
+      "BadRequestError": {
+        "description": "Petición inválida (p. ej. modificación sin cambios)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "UnauthorizedError": {
+        "description": "Identidad ausente o JWT inválido/expirado; credencial de servicio requerida ausente. La interfaz definitiva de E2 determinará tratamiento de credenciales inválidas; ver notas.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "ForbiddenError": {
+        "description": "Rol, asignación o permiso insuficiente; acceso no permitido. En entrega con delegación deshabilitada, JWT válido acompañado de X-API-Key presente (incluso vacía), o JWT delegado sin clave: 403. JWT ausente o inválido se rechaza antes con 401.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "NotFoundError": {
+        "description": "Recurso no encontrado",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "ConflictError": {
+        "description": "Conflicto de negocio: estatus no escribible, baja, duplicado activo o integridad SHA-256 comprometida; no es conflicto de plantilla salvo código explícito.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "PayloadTooLargeError": {
+        "description": "El archivo excede el tamaño máximo permitido",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaTypeError": {
+        "description": "Tipo MIME o firma binaria de archivo no permitida",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Datos inválidos: detail textual de HTTPException o arreglo de errores de validación de FastAPI.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorValidacion"
+            }
+          }
+        }
+      },
+      "GoneError": {
+        "description": "El archivo registrado ya no está en el almacenamiento",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorRespuesta"
+            }
+          }
+        }
+      },
+      "ConflictoAltaPlantilla": {
+        "description": "409 de negocio o cambio de identidad/version vigente. Recargar solo PLANTILLA_VERSION_CONFLICTO; version_vigente cuando conocida.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorPlantillaVersionConflicto"
+                }
+              ]
+            },
+            "examples": {
+              "version": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_VERSION_CONFLICTO",
+                    "mensaje": "La versión seleccionada ya no es vigente.",
+                    "version_vigente": 2
+                  }
+                }
+              },
+              "caso": {
+                "value": {
+                  "detail": "El caso no admite modificaciones"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ConflictoEdicionPlantilla": {
+        "description": "409 de negocio o definición histórica no recuperable/compatible, incluida referencia dañada; bloquear PUT sin mutar datos.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorPlantillaHistoricaNoDisponible"
+                }
+              ]
+            },
+            "examples": {
+              "historica": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_HISTORICA_NO_DISPONIBLE",
+                    "mensaje": "No se pudo recuperar la definición histórica exacta."
+                  }
+                }
+              },
+              "baja": {
+                "value": {
+                  "detail": "La evidencia está dada de baja"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PlantillaNoDisponible": {
+        "description": "503: E5 seleccionado no recuperable o definición externa incompleta; no sustituir por local.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorPlantillaNoDisponible"
+            },
+            "examples": {
+              "indisponible": {
+                "value": {
+                  "detail": {
+                    "codigo": "PLANTILLA_NO_DISPONIBLE",
+                    "mensaje": "No se pudo recuperar la plantilla seleccionada."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ErrorRespuesta": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "example": "No tiene asignado este caso"
+          }
+        },
+        "required": [
+          "detail"
+        ]
+      },
+      "CasoAsignado": {
+        "type": "object",
+        "properties": {
+          "id_caso": {
+            "type": "integer",
+            "example": 1
+          },
+          "numero_caso": {
+            "type": "string",
+            "example": "UDINT-2026-0001"
+          },
+          "titulo": {
+            "type": "string",
+            "example": "Phishing bancario masivo vía SMS"
+          },
+          "categoria_delito": {
+            "type": "string",
+            "example": "Phishing"
+          },
+          "prioridad": {
+            "type": "string",
+            "enum": [
+              "BAJA",
+              "MEDIA",
+              "ALTA",
+              "CRITICA"
+            ],
+            "example": "ALTA"
+          },
+          "estatus": {
+            "type": "string",
+            "enum": [
+              "ABIERTO",
+              "EN INVESTIGACION",
+              "EN PAUSA",
+              "CERRADO"
+            ],
+            "example": "EN INVESTIGACION"
+          },
+          "roles_en_caso": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CAPTURISTA",
+                "INVESTIGADOR"
+              ]
+            },
+            "example": [
+              "CAPTURISTA"
+            ],
+            "description": "Roles contextuales activos. Arreglo vacío si administrador sin asignación; nunca inventar un rol."
+          },
+          "fecha_asignacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Fecha real de asignación; null si administrador sin asignación.",
+            "example": null
+          },
+          "total_evidencias": {
+            "type": "integer",
+            "example": 10
+          },
+          "ultima_actualizacion": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T17:58:00Z"
+          },
+          "admite_captura": {
+            "type": "boolean",
+            "description": "Indicador derivado candidato, no permiso independiente; escritura solo ADMINISTRADOR o CAPTURISTA contextual activo en ABIERTO/EN INVESTIGACION."
+          }
+        },
+        "required": [
+          "id_caso",
+          "numero_caso",
+          "titulo",
+          "categoria_delito",
+          "prioridad",
+          "estatus",
+          "roles_en_caso",
+          "fecha_asignacion",
+          "total_evidencias",
+          "ultima_actualizacion"
+        ]
+      },
+      "TipoEntidadResumen": {
+        "type": "object",
+        "properties": {
+          "id_tipo_entidad": {
+            "type": "integer",
+            "example": 3
+          },
+          "clave": {
+            "type": "string",
+            "example": "CORREO",
+            "enum": [
+              "PERSONA",
+              "ALIAS",
+              "CORREO",
+              "TELEFONO",
+              "DOMINIO",
+              "IP",
+              "PERFIL_RED_SOCIAL",
+              "UBICACION",
+              "ORGANIZACION",
+              "VEHICULO",
+              "IMAGEN",
+              "DOCUMENTO"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Correo electrónico"
+          }
+        },
+        "required": [
+          "id_tipo_entidad",
+          "clave",
+          "nombre"
+        ]
+      },
+      "TipoEntidadCatalogo": {
+        "type": "object",
+        "properties": {
+          "id_tipo_entidad": {
+            "type": "integer",
+            "example": 3
+          },
+          "clave": {
+            "type": "string",
+            "example": "CORREO",
+            "enum": [
+              "PERSONA",
+              "ALIAS",
+              "CORREO",
+              "TELEFONO",
+              "DOMINIO",
+              "IP",
+              "PERFIL_RED_SOCIAL",
+              "UBICACION",
+              "ORGANIZACION",
+              "VEHICULO",
+              "IMAGEN",
+              "DOCUMENTO"
+            ]
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Correo electrónico"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "Dirección de correo electrónico"
+          },
+          "requiere_archivo": {
+            "type": "boolean",
+            "example": false
+          },
+          "campos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampoPlantilla"
+            },
+            "minItems": 1
+          },
+          "origen_plantilla": {
+            "type": "string",
+            "enum": [
+              "CATALOGO_LOCAL",
+              "EQUIPO_5"
+            ],
+            "example": "CATALOGO_LOCAL"
+          },
+          "referencia_plantilla": {
+            "$ref": "#/components/schemas/ReferenciaPlantilla",
+            "description": "Debe coincidir con origen_plantilla y definición proyectada ofrecida."
+          },
+          "plantilla_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Compatibilidad transitoria candidata; local null, E5 coincide con referencia_plantilla. No inferir."
+          },
+          "version_plantilla": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "deprecated": true,
+            "description": "Compatibilidad transitoria candidata; local null, E5 coincide con referencia_plantilla."
+          }
+        },
+        "required": [
+          "id_tipo_entidad",
+          "clave",
+          "nombre",
+          "descripcion",
+          "requiere_archivo",
+          "campos",
+          "origen_plantilla",
+          "referencia_plantilla"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "origen_plantilla": {
+                  "const": "EQUIPO_5"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "referencia_plantilla": {
+                  "properties": {
+                    "origen": {
+                      "const": "EQUIPO_5"
+                    }
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "referencia_plantilla": {
+                  "properties": {
+                    "origen": {
+                      "const": "CATALOGO_LOCAL"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Etiqueta": {
+        "type": "object",
+        "properties": {
+          "id_etiqueta": {
+            "type": "integer",
+            "example": 1
+          },
+          "nombre": {
+            "type": "string",
+            "example": "infraestructura"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "cyan",
+              "emerald",
+              "amber",
+              "rose",
+              "violet",
+              "sky",
+              "slate"
+            ],
+            "example": "cyan"
+          }
+        },
+        "required": [
+          "id_etiqueta",
+          "nombre",
+          "color"
+        ]
+      },
+      "ArchivoEvidencia": {
+        "type": "object",
+        "properties": {
+          "id_archivo": {
+            "type": "integer",
+            "example": 5
+          },
+          "id_evidencia": {
+            "type": "integer",
+            "example": 12
+          },
+          "nombre_original": {
+            "type": "string",
+            "example": "captura_whois.png"
+          },
+          "tipo_mime": {
+            "type": "string",
+            "example": "image/png"
+          },
+          "tamano_bytes": {
+            "type": "integer",
+            "example": 248190,
+            "minimum": 1
+          },
+          "hash_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "id_usuario_carga": {
+            "type": "integer",
+            "example": 2
+          },
+          "fecha_carga": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T18:05:00Z"
+          },
+          "url_descarga": {
+            "type": "string",
+            "example": "/api/v1/capturista/archivos/5/descarga"
+          }
+        },
+        "required": [
+          "id_archivo",
+          "id_evidencia",
+          "nombre_original",
+          "tipo_mime",
+          "tamano_bytes",
+          "hash_sha256",
+          "id_usuario_carga",
+          "fecha_carga",
+          "url_descarga"
+        ]
+      },
+      "VerificacionArchivo": {
+        "type": "object",
+        "properties": {
+          "id_archivo": {
+            "type": "integer",
+            "example": 5
+          },
+          "integro": {
+            "type": "boolean",
+            "example": true
+          },
+          "hash_registrado": {
+            "type": "string",
+            "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "hash_actual": {
+            "type": "string",
+            "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "id_archivo",
+          "integro",
+          "hash_registrado",
+          "hash_actual"
+        ]
+      },
+      "RelacionEvidencia": {
+        "type": "object",
+        "properties": {
+          "id_relacion": {
+            "type": "integer",
+            "example": 7
+          },
+          "id_evidencia_origen": {
+            "type": "integer",
+            "example": 1
+          },
+          "id_evidencia_destino": {
+            "type": "integer",
+            "example": 2
+          },
+          "tipo_relacion": {
+            "type": "string",
+            "example": "USA_CORREO"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "Cuenta registrada por el sospechoso"
+          },
+          "id_usuario": {
+            "type": "integer",
+            "example": 2
+          },
+          "fecha_registro": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T18:10:00Z"
+          },
+          "direccion": {
+            "type": "string",
+            "enum": [
+              "SALIENTE",
+              "ENTRANTE"
+            ],
+            "example": "SALIENTE"
+          },
+          "evidencia_relacionada": {
+            "type": "object",
+            "properties": {
+              "id_evidencia": {
+                "type": "integer",
+                "example": 2
+              },
+              "tipo": {
+                "type": "string",
+                "example": "CORREO"
+              },
+              "valor_principal": {
+                "type": "string",
+                "example": "contacto@boletos-ficticio.example"
+              }
+            },
+            "required": [
+              "id_evidencia",
+              "tipo",
+              "valor_principal"
+            ]
+          }
+        },
+        "required": [
+          "id_relacion",
+          "id_evidencia_origen",
+          "id_evidencia_destino",
+          "tipo_relacion",
+          "descripcion",
+          "id_usuario",
+          "fecha_registro",
+          "direccion",
+          "evidencia_relacionada"
+        ]
+      },
+      "EvidenciaResumen": {
+        "type": "object",
+        "properties": {
+          "id_evidencia": {
+            "type": "integer",
+            "example": 10
+          },
+          "id_caso": {
+            "type": "integer",
+            "example": 1
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoEntidadResumen"
+          },
+          "valor_principal": {
+            "type": "string",
+            "example": "contacto@boletos-ficticio.example"
+          },
+          "fuente": {
+            "type": "string",
+            "example": "Encabezados de correo"
+          },
+          "herramienta": {
+            "type": "string",
+            "example": "Holehe"
+          },
+          "fecha_obtencion": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T17:30:00Z"
+          },
+          "id_capturista": {
+            "type": "integer",
+            "example": 2
+          },
+          "version": {
+            "type": "integer",
+            "example": 1,
+            "description": "Versión propia de evidencia, independiente de la definición E5 utilizada.",
+            "minimum": 1
+          },
+          "activo": {
+            "type": "boolean",
+            "example": true
+          },
+          "fecha_registro": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T17:45:00Z"
+          },
+          "fecha_ultima_modificacion": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T17:45:00Z"
+          },
+          "total_archivos": {
+            "type": "integer",
+            "example": 1
+          },
+          "pendiente_archivo": {
+            "type": "boolean",
+            "example": false
+          },
+          "etiquetas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Etiqueta"
+            }
+          },
+          "referencia_plantilla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Referencia explícita en consulta humana autorizada; null si referencia dañada (representación objetivo pendiente de homologar), no confundir con SIN_REFERENCIA. No exponer clave interna _plantilla."
+          }
+        },
+        "required": [
+          "id_evidencia",
+          "id_caso",
+          "tipo",
+          "valor_principal",
+          "fuente",
+          "herramienta",
+          "fecha_obtencion",
+          "id_capturista",
+          "version",
+          "activo",
+          "fecha_registro",
+          "fecha_ultima_modificacion",
+          "total_archivos",
+          "pendiente_archivo",
+          "etiquetas"
+        ]
+      },
+      "EvidenciaDetalle": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvidenciaResumen"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "atributos": {
+                "type": "object",
+                "additionalProperties": true,
+                "example": {
+                  "correo": "contacto@boletos-ficticio.example",
+                  "proveedor": "EjemploMail"
+                },
+                "description": "Atributos de negocio autorizados, sin clave técnica _plantilla; preservar histórico en persistencia y controlar exposición.",
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
+              },
+              "notas": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "example": "Hallado en campaña de phishing"
+              },
+              "archivos": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ArchivoEvidencia"
+                }
+              },
+              "relaciones": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RelacionEvidencia"
+                }
+              },
+              "referencia_plantilla": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "definicion_plantilla": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DefinicionPlantilla"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "edicion_habilitada": {
+                "type": "boolean",
+                "description": "Indica compatibilidad de plantilla; no sustituye autorización, estatus o baja."
+              },
+              "error_plantilla_historica": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Mensaje si definición histórica no recuperable, incompatible o referencia dañada; null si no hay error de plantilla."
+              }
+            },
+            "required": [
+              "atributos",
+              "notas",
+              "archivos",
+              "relaciones",
+              "referencia_plantilla",
+              "definicion_plantilla",
+              "edicion_habilitada",
+              "error_plantilla_historica"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "edicion_habilitada": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "definicion_plantilla": {
+                      "$ref": "#/components/schemas/DefinicionPlantilla"
+                    },
+                    "referencia_plantilla": {
+                      "$ref": "#/components/schemas/ReferenciaPlantillaConsulta"
+                    },
+                    "error_plantilla_historica": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "definicion_plantilla": {
+                      "type": "null"
+                    },
+                    "error_plantilla_historica": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "Detalle humano objetivo, con definición aplicable y estado de edición. Si histórica no disponible o referencia dañada, preservar lectura autorizada; definición null, edición false y mensaje. Para corrupción se propone referencia null sin inventar origen; pendiente homologar. E5 rechazos 401/403 se propagan."
+      },
+      "ListaEvidenciasPaginada": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "example": 10,
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "example": 1,
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "example": 20,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenciaResumen"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "page",
+          "limit",
+          "items"
+        ],
+        "description": "Respuesta con incluir_contenido=false (predeterminado); no contiene atributos ni notas en items."
+      },
+      "MovimientoCustodia": {
+        "type": "object",
+        "properties": {
+          "id_movimiento": {
+            "type": "integer",
+            "example": 30
+          },
+          "accion": {
+            "type": "string",
+            "enum": [
+              "ALTA",
+              "MODIFICACION",
+              "BAJA_LOGICA",
+              "CARGA_ARCHIVO",
+              "DESCARGA_ARCHIVO",
+              "VERIFICACION_HASH",
+              "RELACION",
+              "BAJA_RELACION",
+              "ETIQUETA",
+              "QUITAR_ETIQUETA"
+            ],
+            "example": "MODIFICACION"
+          },
+          "version": {
+            "type": "integer",
+            "example": 2,
+            "description": "Versión de la evidencia al momento del movimiento, no versión de plantilla.",
+            "minimum": 1
+          },
+          "datos_anteriores": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "datos_nuevos": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "Corrección de herramienta utilizada"
+          },
+          "id_usuario": {
+            "type": "integer",
+            "example": 2
+          },
+          "ip_origen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "192.0.2.10"
+          },
+          "fecha_movimiento": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-28T18:20:00Z"
+          }
+        },
+        "required": [
+          "id_movimiento",
+          "accion",
+          "version",
+          "datos_anteriores",
+          "datos_nuevos",
+          "motivo",
+          "id_usuario",
+          "ip_origen",
+          "fecha_movimiento"
+        ],
+        "description": "Versión de evidencia inicial 1; aumenta por cambio de datos o baja. Archivos, relaciones, etiquetas y lecturas registran versión vigente. Historial API ascendente por id_movimiento."
+      },
+      "GrafoCaso": {
+        "type": "object",
+        "properties": {
+          "nodos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "example": 1
+                },
+                "tipo": {
+                  "type": "string",
+                  "example": "PERSONA"
+                },
+                "etiqueta": {
+                  "type": "string",
+                  "example": "Juan Ficticio"
+                }
+              },
+              "required": [
+                "id",
+                "tipo",
+                "etiqueta"
+              ]
+            }
+          },
+          "aristas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "example": 7,
+                  "description": "id_relacion"
+                },
+                "origen": {
+                  "type": "integer",
+                  "example": 1
+                },
+                "destino": {
+                  "type": "integer",
+                  "example": 2
+                },
+                "tipo_relacion": {
+                  "type": "string",
+                  "example": "USA_CORREO"
+                }
+              },
+              "required": [
+                "id",
+                "origen",
+                "destino",
+                "tipo_relacion"
+              ]
+            }
+          }
+        },
+        "required": [
+          "nodos",
+          "aristas"
+        ]
+      },
+      "ResumenEvidenciaCaso": {
+        "type": "object",
+        "description": "Contrato acordado para E3. Evidencias activas, archivos activos de evidencias activas, relaciones activas con ambos extremos activos; no duplicar conteos. Caso vacío: totales cero, ultima_captura null y arreglos vacíos.",
+        "properties": {
+          "id_caso": {
+            "type": "integer",
+            "example": 1
+          },
+          "total_evidencias": {
+            "type": "integer",
+            "example": 10
+          },
+          "total_archivos": {
+            "type": "integer",
+            "example": 2
+          },
+          "total_relaciones": {
+            "type": "integer",
+            "example": 7
+          },
+          "ultima_captura": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": "2026-11-28T18:20:00Z"
+          },
+          "capturistas": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "example": [
+              2,
+              3
+            ]
+          },
+          "por_tipo_entidad": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clave": {
+                  "type": "string",
+                  "example": "CORREO"
+                },
+                "tipo": {
+                  "type": "string",
+                  "example": "Correo electrónico"
+                },
+                "cantidad": {
+                  "type": "integer",
+                  "example": 3
+                }
+              },
+              "required": [
+                "clave",
+                "tipo",
+                "cantidad"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id_caso",
+          "total_evidencias",
+          "total_archivos",
+          "total_relaciones",
+          "ultima_captura",
+          "capturistas",
+          "por_tipo_entidad"
+        ]
+      },
+      "EstadisticasEvidencia": {
+        "type": "object",
+        "description": "Interfaz propia E4 de estadísticas administrativas; no es requisito de consumo para E8, que consulta tablas compartidas. Actividad por fecha_registro/fecha_carga; zona horaria, límites y filtros pendientes de homologación.",
+        "properties": {
+          "total_evidencias": {
+            "type": "integer",
+            "example": 25
+          },
+          "por_tipo_entidad": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tipo": {
+                  "type": "string",
+                  "example": "Correo electrónico"
+                },
+                "cantidad": {
+                  "type": "integer",
+                  "example": 6
+                }
+              },
+              "required": [
+                "tipo",
+                "cantidad"
+              ]
+            }
+          },
+          "por_capturista": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id_capturista": {
+                  "type": "integer",
+                  "example": 2
+                },
+                "nombre": {
+                  "type": "string",
+                  "example": "Capturista #2"
+                },
+                "capturas": {
+                  "type": "integer",
+                  "example": 15
+                },
+                "archivos_sha256": {
+                  "type": "integer",
+                  "example": 4,
+                  "description": "Archivos activos con hash registrado, agrupados por usuario de carga (no necesariamente autor de evidencia); no equivale a verificación de integridad."
+                }
+              },
+              "required": [
+                "id_capturista",
+                "nombre",
+                "capturas",
+                "archivos_sha256"
+              ]
+            }
+          }
+        },
+        "required": [
+          "total_evidencias",
+          "por_tipo_entidad",
+          "por_capturista"
+        ]
+      },
+      "Body_cargar_archivo_api_v1_capturista_evidencias__id_evidencia__archivos_post": {
+        "properties": {
+          "archivo": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Archivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archivo"
+        ],
+        "title": "Body_cargar_archivo_api_v1_capturista_evidencias__id_evidencia__archivos_post"
+      },
+      "EtiquetaAsignar": {
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Nombre"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "cyan",
+              "emerald",
+              "amber",
+              "rose",
+              "violet",
+              "sky",
+              "slate"
+            ],
+            "title": "Color",
+            "default": "cyan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre"
+        ],
+        "title": "EtiquetaAsignar",
+        "additionalProperties": false
+      },
+      "EvidenciaActualizar": {
+        "properties": {
+          "atributos": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atributos",
+            "description": "Omitir o null si no cambian datos dinámicos. Si se envía, formulario completo para editables; conservar históricos intactos, protegidos y huérfanos; no añadir desconocidos ni modificar ocultos/solo lectura. Eliminación explícita de opcionales editables según contrato en homologación. Comparación estricta de tipo JSON, sin revalidar/truncar históricos. Prohibida _plantilla. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
+          },
+          "fuente": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fuente"
+          },
+          "herramienta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Herramienta"
+          },
+          "fecha_obtencion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha Obtencion"
+          },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "EvidenciaActualizar",
+        "additionalProperties": false,
+        "description": "Motivo obligatorio 5–500 y al menos un cambio efectivo; no alterar tipo, caso, autor original ni referencia. notas=null limpia notas; otros null no eliminan metadatos obligatorios. Resolver definición histórica compatible antes de editar incluso notas; si no es posible, 409. Incrementar versión de evidencia solo por modificación efectiva y baja, con custodia y auditoría en misma transacción. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
+      },
+      "EvidenciaCrear": {
+        "properties": {
+          "id_tipo_entidad": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Tipo Entidad"
+          },
+          "clave_tipo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30,
+                "enum": [
+                  "PERSONA",
+                  "ALIAS",
+                  "CORREO",
+                  "TELEFONO",
+                  "DOMINIO",
+                  "IP",
+                  "PERFIL_RED_SOCIAL",
+                  "UBICACION",
+                  "ORGANIZACION",
+                  "VEHICULO",
+                  "IMAGEN",
+                  "DOCUMENTO"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clave Tipo"
+          },
+          "atributos": {
+            "type": "object",
+            "additionalProperties": true,
+            "propertyNames": {
+              "not": {
+                "const": "_plantilla"
+              }
+            },
+            "title": "Atributos",
+            "description": "Valores de negocio proyectados; prohibida clave reservada _plantilla. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección."
+          },
+          "fuente": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Fuente"
+          },
+          "herramienta": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 2,
+            "title": "Herramienta"
+          },
+          "fecha_obtencion": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fecha Obtencion"
+          },
+          "notas": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notas"
+          },
+          "referencia_plantilla": {
+            "$ref": "#/components/schemas/ReferenciaPlantilla",
+            "description": "Obligatoria funcionalmente para formulario nuevo. Opcional en esquema solo para compatibilidad local comprobable; sin referencia no seleccionar E5 silenciosamente. Política de retirada del legado pendiente."
+          },
+          "plantilla_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "deprecated": true,
+            "description": "Campo legado candidato, solo transitorio. Si se admite, exige referencia EQUIPO_5 completa y coincidencia exacta con ID; nunca sustituye id/version; homologar o retirar.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+          }
+        },
+        "type": "object",
+        "required": [
+          "atributos",
+          "fuente",
+          "herramienta",
+          "fecha_obtencion"
+        ],
+        "title": "EvidenciaCrear",
+        "description": "RF-04.02/03/08. Al menos uno de id_tipo_entidad o clave_tipo no nulo; si ambos, mismo tipo activo. Caso de ruta; autor de sesión; valor_principal semántico en servidor, máximo 500 sin truncar, ALIAS plataforma:usuario o usuario. Fecha de obtención no futura. Referencia efectiva validada y persistida por servidor, nunca aceptar _plantilla cliente. id_caso, numero_caso e id_capturista pueden omitirse; si llegan coincidentes con ruta/caso/sesión (alta) o evidencia/caso/autor original (PUT), aceptar y descartar; en PUT aceptar y preservar institucional histórico intacto. Diferencia ajena a contexto e historia permitida: 422. No persistir nuevas copias. Otros institucionales/analíticos pendientes de proyección.",
+        "anyOf": [
+          {
+            "required": [
+              "id_tipo_entidad"
+            ],
+            "properties": {
+              "id_tipo_entidad": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "clave_tipo"
+            ],
+            "properties": {
+              "clave_tipo": {
+                "type": "string",
+                "enum": [
+                  "PERSONA",
+                  "ALIAS",
+                  "CORREO",
+                  "TELEFONO",
+                  "DOMINIO",
+                  "IP",
+                  "PERFIL_RED_SOCIAL",
+                  "UBICACION",
+                  "ORGANIZACION",
+                  "VEHICULO",
+                  "IMAGEN",
+                  "DOCUMENTO"
+                ]
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      },
+      "Motivo": {
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "Motivo",
+        "additionalProperties": false
+      },
+      "RelacionCrear": {
+        "properties": {
+          "id_evidencia_destino": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "title": "Id Evidencia Destino"
+          },
+          "tipo_relacion": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 3,
+            "title": "Tipo Relacion"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descripcion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id_evidencia_destino",
+          "tipo_relacion"
+        ],
+        "title": "RelacionCrear",
+        "additionalProperties": false
+      },
+      "CampoPlantilla": {
+        "type": "object",
+        "required": [
+          "nombre",
+          "tipo"
+        ],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "example": "correo"
+          },
+          "etiqueta": {
+            "type": "string",
+            "example": "Correo"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "texto",
+              "texto_largo",
+              "correo",
+              "telefono",
+              "dominio",
+              "ip",
+              "url",
+              "fecha",
+              "numero",
+              "booleano",
+              "seleccion"
+            ],
+            "example": "correo"
+          },
+          "requerido": {
+            "type": "boolean",
+            "example": true,
+            "default": false
+          },
+          "principal": {
+            "type": "boolean",
+            "example": true,
+            "default": false
+          },
+          "opciones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Valores canónicos; conservar correspondencia con opciones_detalle y etiquetas. Opciones no equivalentes no se inventan."
+          },
+          "multiple": {
+            "type": "boolean",
+            "default": false,
+            "description": "Cuando true el atributo es arreglo de valores del tipo indicado; validar por elemento."
+          },
+          "opciones_detalle": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpcionPlantilla"
+            },
+            "description": "Propuesta aditiva: pares valor/etiqueta para seleccionar por valor canónico y mostrar etiqueta; mantener correspondencia con opciones. No perder valor original al homologar; representación de origen se decide en adaptador.",
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "validacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Restricción de formato compatible revisada; representación final pendiente YAML; no ejecutar expresiones externas arbitrarias.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+          },
+          "solo_lectura": {
+            "type": "boolean",
+            "default": false,
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "oculto": {
+            "type": "boolean",
+            "default": false,
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "ayuda": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "seccion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "orden": {
+            "type": "integer",
+            "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION"
+          },
+          "institucional": {
+            "type": "boolean",
+            "default": false,
+            "description": "Campo de contexto administrado por servidor; id_caso, numero_caso, id_capturista acordados. Restantes en clasificación; no equiparar oculto/solo lectura con institucional."
+          },
+          "fuente": {
+            "description": "Metadato de definición externo, representación por homologar; no reemplaza fuente de evidencia.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+          },
+          "plantilla_destino": {
+            "description": "Metadato de referencia externa; representación y validación pendientes de YAML; no habilita relaciones ni adjuntos automáticos.",
+            "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+          }
+        },
+        "description": "Definición normalizada E4, catálogo v0.4; principal semántico por clave, no primer obligatorio ni marca E5 arbitraria. lista -> seleccion, multiple=true arreglo por elemento. Tipos desconocidos no se convierten a texto automáticamente. Vínculo/evidencia y validación externa requieren homologación, no creación automática de relaciones/archivos. Campos institucionales no obligatorios en UI ni atributos persistidos nuevos."
+      },
+      "BajaEvidencia": {
+        "type": "object",
+        "properties": {
+          "id_evidencia": {
+            "type": "integer",
+            "example": 10
+          },
+          "activo": {
+            "type": "boolean",
+            "example": false,
+            "const": false
+          }
+        },
+        "required": [
+          "id_evidencia",
+          "activo"
+        ]
+      },
+      "ErrorValidacion": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string",
+                "example": "Correo: correo electrónico no válido"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "loc": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "integer"
+                          }
+                        ]
+                      }
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "detail"
+        ]
+      },
+      "EvidenciaConContenido": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EvidenciaResumen"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "atributos": {
+                "type": "object",
+                "additionalProperties": true,
+                "example": {
+                  "correo": "contacto@boletos-ficticio.example",
+                  "proveedor": "EjemploMail"
+                },
+                "description": "Atributos de negocio autorizados, sin clave técnica _plantilla; preservar histórico en persistencia y controlar exposición.",
+                "propertyNames": {
+                  "not": {
+                    "const": "_plantilla"
+                  }
+                }
+              },
+              "notas": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "example": "Hallado en campaña de phishing"
+              }
+            },
+            "required": [
+              "atributos",
+              "notas"
+            ]
+          }
+        ],
+        "description": "Resumen con atributos y notas autorizados; sin ampliar permisos ni agregar archivos o relaciones."
+      },
+      "ListaEvidenciasConContenido": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "example": 10,
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "example": 1,
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "example": 20,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenciaConContenido"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "page",
+          "limit",
+          "items"
+        ],
+        "description": "Respuesta con incluir_contenido=true; cada item incluye atributos y notas autorizados."
+      },
+      "BajaRelacion": {
+        "type": "object",
+        "properties": {
+          "id_relacion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "activo": {
+            "type": "boolean",
+            "const": false
+          }
+        },
+        "required": [
+          "id_relacion",
+          "activo"
+        ]
+      },
+      "EtiquetaRetirada": {
+        "type": "object",
+        "properties": {
+          "id_evidencia": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id_etiqueta": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_evidencia",
+          "id_etiqueta"
+        ]
+      },
+      "HealthCentral": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "ok"
+          },
+          "modulos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "modulos"
+        ]
+      },
+      "OpcionPlantilla": {
+        "type": "object",
+        "description": "Representación normalizada candidata E4 de una opción E5; no define los tipos exactos del YAML externo.",
+        "properties": {
+          "valor": {
+            "type": "string"
+          },
+          "etiqueta": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "valor",
+          "etiqueta"
+        ],
+        "additionalProperties": false,
+        "x-estado": "PROPUESTA_INTERNA_PENDIENTE"
+      },
+      "ReferenciaPlantilla": {
+        "description": "Referencia permitida en alta: E5 real y vigente o catálogo local explícito sin ID/version. SIN_REFERENCIA solo consulta. Backend valida proyección, vigencia e identidad antes de persistir; no es autorización.",
+        "x-estado": "CONTRATO_INTERNO_EN_HOMOLOGACION",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "origen": {
+                "type": "string",
+                "const": "EQUIPO_5"
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                ],
+                "description": "Identidad externa explícita, sin inferir del tipo ni inventar ID; tipo exacto por homologar con YAML E5 (candidato actual usa texto)."
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Versión positiva de definición E5, no versión de evidencia."
+              }
+            },
+            "required": [
+              "origen",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "origen": {
+                "type": "string",
+                "const": "CATALOGO_LOCAL"
+              }
+            },
+            "required": [
+              "origen"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ReferenciaPlantillaConsulta": {
+        "description": "Procedencia histórica registrada; SIN_REFERENCIA exclusivamente cuando no existe la clave _plantilla. No se persiste ni se admite en POST. Referencia dañada se representa mediante null en el campo que usa este esquema, no como otro origen; representación de error propuesta pendiente de homologación.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ReferenciaPlantilla"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "origen": {
+                "type": "string",
+                "const": "SIN_REFERENCIA"
+              }
+            },
+            "required": [
+              "origen"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DefinicionPlantilla": {
+        "description": "Definición proyectada a la clave E4, no esquema externo E5. Local aplicable para CATALOGO_LOCAL y SIN_REFERENCIA con id/version nulos. Para E5, identidad y versión históricas explícitas y exactas; no vacío. Compatibilidad de campo principal y protección requieren validación de aplicación.",
+        "type": "object",
+        "properties": {
+          "origen": {
+            "type": "string",
+            "enum": [
+              "EQUIPO_5",
+              "CATALOGO_LOCAL"
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "clave_tipo": {
+            "type": "string",
+            "enum": [
+              "PERSONA",
+              "ALIAS",
+              "CORREO",
+              "TELEFONO",
+              "DOMINIO",
+              "IP",
+              "PERFIL_RED_SOCIAL",
+              "UBICACION",
+              "ORGANIZACION",
+              "VEHICULO",
+              "IMAGEN",
+              "DOCUMENTO"
+            ]
+          },
+          "campos": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/CampoPlantilla"
+            }
+          }
+        },
+        "required": [
+          "origen",
+          "id",
+          "version",
+          "clave_tipo",
+          "campos"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "origen": {
+                  "const": "EQUIPO_5"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  ],
+                  "description": "Identidad externa explícita, sin inferir del tipo ni inventar ID; tipo exacto por homologar con YAML E5 (candidato actual usa texto)."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Versión positiva de definición E5, no versión de evidencia."
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "id": {
+                  "type": "null"
+                },
+                "version": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ErrorPlantillaVersionConflicto": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_VERSION_CONFLICTO"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version_vigente": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "ErrorPlantillaHistoricaNoDisponible": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_HISTORICA_NO_DISPONIBLE"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "ErrorPlantillaNoDisponible": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "codigo",
+              "mensaje"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "string",
+                "const": "PLANTILLA_NO_DISPONIBLE"
+              },
+              "mensaje": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
+  "x-decisiones-pendientes": {
+    "E1_E2": "Montaje institucional y pruebas de JWT humano real, revocación, roles vigentes, sesión frontend. Correcciones publicadas, no certificar runtime. PR central documental.",
+    "E5": "YAML/API real, ID exacto, siete proyecciones a nueve tipos, equivalencias, referencias, campos institucionales restantes, filtro activa, validación histórica y UI.",
+    "persistencia": "_plantilla en evidencias.atributos (M09 errata en matriz), no nueva columna. Referencia corrupta null + error es propuesta de contrato, no acuerdo de implementación.",
+    "compatibilidad": "plantilla_id legado y campos auxiliares transitorios sujetos a homologación; no alta E5 implícita.",
+    "custodia": "Servicio único, orden, versiones, transacciones, compensación de disco, fechas y pruebas PostgreSQL. A24–A26/A31–A33 pendientes o parciales según auditoría.",
+    "etiquetas": "H24-05 baja histórica acordada; H24-06.2 visibilidad publicada; colisión global, color y concurrencia completos pendientes.",
+    "busqueda": "A23: excluir metadatos reservados; incluir_contenido humano objetivo no acreditado.",
+    "pruebas": "Evidencias locales de Juanfra en 04_Reporte_de_Pruebas.md: falla contractual de referencia_plantilla no eliminada. SHA E4 ejecutado pendiente de acreditar. No ejecutar ni certificar runtime en esta revisión."
+  },
+  "x-trabajo-futuro-delegacion": {
+    "estado": "FUERA_DE_ENTREGA_NO_HABILITADO",
+    "antecedente": "OpenAPI v1.3.1, blob 28a4c9abe4190e699db8e6f9219d9d17bf1676fe; HU-09 y HU-08 CA-03–05 de requerimientos v0.5.",
+    "E9": "Antiguo objetivo JWT + X-API-Key evidencias:leer para lista/detalle; proyección EvidenciaDetalleDelegado conservada en contrato histórico, no válida para respuesta de entrega. E9 usa SQL directo bajo su responsabilidad.",
+    "E10": "Antiguo objetivo JWT delegado + X-API-Key evidencias:resumen sobre resumen existente; no habilitado.",
+    "nota": "No activar bandera ni interpretar el antecedente como autorización. Requiere nueva negociación, controles y pruebas antes de uso futuro."
+  }
+}
