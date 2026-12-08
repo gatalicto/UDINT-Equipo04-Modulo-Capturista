@@ -7,8 +7,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-udint_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-udint_pass}
       POSTGRES_DB: ${POSTGRES_DB:-udint_db}
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./V202611160001__eq02_usuarios_provisional.sql:/docker-entrypoint-initdb.d/01_usuarios_provisional.sql:ro
@@ -40,13 +38,16 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-udint_user}:${POSTGRES_PASSWORD:-udint_pass}@db:5432/${POSTGRES_DB:-udint_db}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-udint_user}:${POSTGRES_PASSWORD:-udint_pass}@db:5432/${POSTGRES_DB:-udint_db}
       EVIDENCIAS_DIR: /data/evidencias
       PLANTILLAS_DIR: /app/plantillas_osint
       UDINT_RAIZ_REPO: /repo
-      JWT_AUTH_ENABLED: ${JWT_AUTH_ENABLED:-false}
+      JWT_AUTH_ENABLED: 'true'
+      JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET en .env}
+      EVIDENCIAS_DELEGACION_HABILITADA: 'false'
+      MAX_ARCHIVO_MB: '20'
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app
       - ./data/evidencias:/data/evidencias
@@ -64,6 +65,9 @@ services:
       - backend
     environment:
       VITE_API_TARGET: http://backend:8000
+      VITE_API_URL: ${UDINT_FRONTEND_URL:-http://localhost:5173}
+      VITE_API_BASE_URL: ${UDINT_FRONTEND_URL:-http://localhost:5173}
+      UDINT_FRONTEND_HOST: ${UDINT_FRONTEND_HOST:-localhost}
     ports:
       - "5173:5173"
     volumes:
