@@ -1,11 +1,14 @@
 # Plan de Pruebas y Diseño de Casos de Prueba
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T18).** Los 112 escenarios diseñados se conservan (66 PU, 23 PI, 23 PA). Contrato final 1.5.0 probado 5/5. Regresión E4 PostgreSQL 182 aprobadas, SQLite 164 aprobadas/18 omitidas cubiertas en PG, frontend 7 aprobadas; backend general SQLite 221 aprobadas/30 omitidas. No equivalencia 1:1 con los IDs, cobertura no medida y 12 casos Consultor PG no ejecutados. El reporte final contiene los resultados, no sustituye los criterios del plan. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **Proyecto:** Plataforma de Inteligencia UDINT – UPSLP  
 **Equipo:** Equipo 4 – Módulo Capturista: casos asignados y evidencia  
 **Responsable:** Héctor Josué Gómez Salazar    
 **Actividad del cronograma:** Tarea 18  
 **Versión:** 0.5 — 8 de diciembre de 2026  
-**Estado:** propuesta de cierre documental T18, alineada con catálogo/requerimientos/modelo v0.5 y OpenAPI objetivo v1.4.0. Corte E4 `f3bc847f5604495c86dda2e092d349043543592f`. Código conservado en repositorio exclusivo; entrega al central exclusivamente documental por cierre de recepción de código. Resultados previos reportados por Juanfra, no nueva ejecución. E9/E10 delegados fuera de entrega.
+**Estado:** entrega final documental T18; catálogo/requerimientos/modelo v0.5 y contrato final 1.5.0. Corte E4 `f3bc847f5604495c86dda2e092d349043543592f`. Código conservado en repositorio exclusivo; entrega al central exclusivamente documental por cierre de recepción de código. Resultados previos reportados por Juanfra, no nueva ejecución. E9/E10 delegados fuera de entrega.
 
 ---
 
