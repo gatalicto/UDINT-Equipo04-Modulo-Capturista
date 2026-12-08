@@ -1,5 +1,8 @@
 """RF-04.06: relaciones entre entidades y etiquetas."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 
 from capturista.conftest import CAPTURISTA, OTRO_CAPTURISTA
@@ -308,7 +311,10 @@ def _estado_mutaciones(sesion_bd):
             for e in db.query(EvidenciaEtiqueta).all()
         )
         movimientos = db.query(MovimientoCustodia).count()
-    return relaciones_bd, etiquetas_bd, movimientos
+        catalogo = db.query(Etiqueta).count()
+        acciones_mutacion = ["RELACIONAR_EVIDENCIA", "QUITAR_RELACION", "ETIQUETAR_EVIDENCIA", "QUITAR_ETIQUETA_EVIDENCIA"]
+        auditorias = db.query(BitacoraAuditoria).filter(BitacoraAuditoria.accion.in_(acciones_mutacion)).count()
+    return relaciones_bd, etiquetas_bd, movimientos, catalogo, auditorias
 
 
 def _comprobar_denegaciones(cliente, operaciones, headers, estado):
@@ -480,3 +486,112 @@ def test_rollback_baja_relacion_segundo_extremo(cliente, crear, sesion_bd, monke
         assert db.query(BitacoraAuditoria).filter_by(
             accion="QUITAR_RELACION"
         ).count() == 0
+
+
+def test_baja_relacion_ambos_extremos_inactivos(cliente, crear, sesion_bd):
+    a = crear(referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    b = crear("IP", {"direccion_ip": "192.0.2.11"},
+              referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    alta = relacionar(cliente, a, b)
+    assert alta.status_code == 201, alta.text
+    id_rel = alta.json()["data"]["id_relacion"]
+    for eid in (a, b):
+        r = cliente.patch(f"{BASE}/evidencias/{eid}/baja",
+                          json={"motivo": "Baja ficticia para prueba"}, headers=CAPTURISTA)
+        assert r.status_code == 200, r.text
+    with sesion_bd() as db:
+        versiones = {eid: db.get(Evidencia, eid).version for eid in (a, b)}
+    r = cliente.patch(f"{BASE}/relaciones/{id_rel}/baja",
+                      json={"motivo": "Retirar vínculo histórico"}, headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    with sesion_bd() as db:
+        assert db.get(RelacionEvidencia, id_rel).activo is False
+        for eid in (a, b):
+            assert db.get(Evidencia, eid).activo is False
+            assert db.get(Evidencia, eid).version == versiones[eid]
+            m = db.query(MovimientoCustodia).filter_by(
+                id_evidencia=eid, accion="BAJA_RELACION").one()
+            assert m.version == versiones[eid]
+
+
+def test_ip_propagada_a_custodia_y_bitacora(cliente, crear, monkeypatch):
+    # TestClient puede usar "testclient" como host, no una IP real.
+    # Comprobar la propagación exacta a la interfaz compartida, sin falsificar
+    # cabeceras de proxy ni afirmar que se verificó la persistencia INET.
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.12"})
+    from fastapi import Request
+    from starlette.datastructures import Address
+    monkeypatch.setattr(Request, "client", property(lambda self: Address("192.0.2.44", 12345)))
+    ips = []
+    original_mov = relaciones.registrar_movimiento
+    original_bit = relaciones.registrar_bitacora
+
+    def movimiento(*args, **kwargs):
+        ips.append(kwargs.get("ip"))
+        return original_mov(*args, **kwargs)
+
+    def bitacora(*args, **kwargs):
+        ips.append(kwargs.get("ip"))
+        return original_bit(*args, **kwargs)
+
+    monkeypatch.setattr(relaciones, "registrar_movimiento", movimiento)
+    monkeypatch.setattr(relaciones, "registrar_bitacora", bitacora)
+    r = relacionar(cliente, a, b)
+    assert r.status_code == 201, r.text
+    id_rel = r.json()["data"]["id_relacion"]
+    r = cliente.patch(f"{BASE}/relaciones/{id_rel}/baja",
+                      json={"motivo": "Prueba de auditoría"}, headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    r = cliente.post(f"{BASE}/evidencias/{a}/etiquetas",
+                     json={"nombre": "trazabilidad"}, headers=CAPTURISTA)
+    assert r.status_code == 201, r.text
+    id_etq = r.json()["data"]["id_etiqueta"]
+    assert cliente.delete(f"{BASE}/evidencias/{a}/etiquetas/{id_etq}",
+                          headers=CAPTURISTA).status_code == 200
+    assert cliente.get(f"{BASE}/casos/1/grafo", headers=CAPTURISTA).status_code == 200
+    assert ips == ["192.0.2.44"] * 7
+
+
+def _exigir_postgresql(sesion_bd):
+    with sesion_bd() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("Requiere fixture PostgreSQL aislado de E4")
+
+
+def _dos_solicitudes(operacion):
+    barrera = Barrier(2, timeout=10)
+
+    def ejecutar(i):
+        barrera.wait()
+        return operacion(i)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return list(pool.map(ejecutar, range(2)))
+
+
+def test_pg_relacion_concurrente_inversa(cliente, crear, sesion_bd):
+    _exigir_postgresql(sesion_bd)
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.13"})
+    respuestas = _dos_solicitudes(
+        lambda i: relacionar(cliente, a, b) if i == 0 else relacionar(cliente, b, a)
+    )
+    assert sorted(r.status_code for r in respuestas) == [201, 409]
+    with sesion_bd() as db:
+        assert db.query(RelacionEvidencia).filter_by(activo=True).count() == 1
+        assert db.query(MovimientoCustodia).filter_by(accion="RELACION").count() == 2
+        assert db.query(BitacoraAuditoria).filter_by(accion="RELACIONAR_EVIDENCIA").count() == 2
+
+
+def test_pg_etiqueta_concurrente_misma_evidencia(cliente, crear, sesion_bd):
+    _exigir_postgresql(sesion_bd)
+    a = crear()
+    respuestas = _dos_solicitudes(lambda i: cliente.post(
+        f"{BASE}/evidencias/{a}/etiquetas",
+        json={"nombre": "concurrente"}, headers=CAPTURISTA,
+    ))
+    assert sorted(r.status_code for r in respuestas) == [201, 409]
+    with sesion_bd() as db:
+        assert db.query(Etiqueta).filter_by(nombre="concurrente").count() == 1
+        assert db.query(EvidenciaEtiqueta).filter_by(id_evidencia=a).count() == 1
+        assert db.query(MovimientoCustodia).filter_by(accion="ETIQUETA").count() == 1
+        assert db.query(BitacoraAuditoria).filter_by(accion="ETIQUETAR_EVIDENCIA").count() == 1
