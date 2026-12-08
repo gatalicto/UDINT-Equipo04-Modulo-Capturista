@@ -1,8 +1,11 @@
 # T02 — Minuta retrospectiva de dudas y decisiones de análisis
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T02).** Minuta retrospectiva definitiva; no acredita reunión ni aprobación docente no documentada. Catálogo y modelo v0.5, alcance v0.6, contrato 1.5.0, plan v0.5 y reporte final publicados. JWT, custodia y E5 versionado comprobados en escenarios seleccionados. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](../05_pruebas/04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **UDINT · Equipo 4 · Módulo Capturista de Evidencias**  
 **Responsable:** Héctor Josué Gómez Salazar — Analista y diseñador  
-**Fecha de consolidación:** 8 de diciembre de 2026 · **Versión:** 0.5 (propuesta para revisión)  
+**Fecha de consolidación:** 8 de diciembre de 2026 · **Versión:** 0.5 (entrega final)  
 **Corte del repositorio:** `2634d7e993c4911a8175b22f04e220ed39b128ac`.
 
 ## 1. Objeto y procedencia
