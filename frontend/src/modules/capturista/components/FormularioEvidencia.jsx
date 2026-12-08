@@ -13,8 +13,22 @@ const INPUT_POR_TIPO = {
   numero: 'number',
 }
 
-// Campos institucionales determinados exclusivamente por el servidor (nunca se envían desde el cliente)
-const CAMPOS_SERVIDOR_OMITIR = new Set([
+// Campos institucionales de contexto aceptados y validados por el backend durante el alta
+const CAMPOS_CONTEXTO_INSTITUCIONAL = new Set([
+  'id_caso',
+  'caso_id',
+  'numero_caso',
+  'folio_caso',
+  'id_capturista',
+  'capturista_id',
+])
+
+// Campos institucionales protegidos o determinados exclusivamente por el servidor (nunca se envían)
+const CAMPOS_PROTEGIDOS_OMITIR = new Set([
+  'titulo_caso',
+  'categoria_delito',
+  'prioridad_caso',
+  'estatus_caso',
   'fecha_captura',
   'fecha_registro',
   'fecha_creacion',
@@ -26,9 +40,11 @@ const CAMPOS_SERVIDOR_OMITIR = new Set([
   'activo',
   'hash_sha256',
   'id_usuario_modificacion',
+  'usuario_modificacion',
   '_plantilla',
 ])
 
+const ORIGENES_ALTA_VALIDOS = new Set(['EQUIPO_5', 'CATALOGO_LOCAL'])
 const ORIGENES_CONSULTA_VALIDOS = new Set(['EQUIPO_5', 'CATALOGO_LOCAL', 'SIN_REFERENCIA'])
 
 const esCampoMultiple = (campo) =>
@@ -43,15 +59,36 @@ const esCampoSoloLectura = (campo) =>
 const esCampoOculto = (campo) =>
   Boolean(campo?.oculto || campo?.hidden)
 
+function esIdPlantillaValido(valor) {
+  if (typeof valor === 'number') {
+    return Number.isInteger(valor) && valor > 0
+  }
+  if (typeof valor === 'string') {
+    return valor.trim() !== ''
+  }
+  return false
+}
+
+function esVersionPositivaValida(valor) {
+  return typeof valor === 'number' && Number.isInteger(valor) && valor > 0
+}
+
+function normalizarIdPlantilla(valor) {
+  return typeof valor === 'string' ? valor.trim() : valor
+}
+
 function tieneCamposValidos(definicion) {
-  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
+  if (!definicion || typeof definicion !== 'object' || Array.isArray(definicion)) {
     return false
   }
-  if (definicion.campos.length === 0) return false
+  if (!Array.isArray(definicion.campos) || definicion.campos.length === 0) {
+    return false
+  }
   return definicion.campos.every(
     (c) =>
       c &&
       typeof c === 'object' &&
+      !Array.isArray(c) &&
       typeof c.nombre === 'string' &&
       c.nombre.trim() !== '' &&
       typeof c.tipo === 'string' &&
@@ -59,27 +96,48 @@ function tieneCamposValidos(definicion) {
   )
 }
 
-function esDefinicionLocalPura(definicion) {
-  if (!tieneCamposValidos(definicion)) return false
+function obtenerOrigenExplicito(definicion) {
+  if (!definicion || typeof definicion !== 'object' || Array.isArray(definicion)) {
+    return null
+  }
+  const ref = definicion.referencia_plantilla
   const origen =
-    definicion.referencia_plantilla?.origen ??
-    definicion.origen_plantilla ??
-    definicion.origen
-  return origen === 'CATALOGO_LOCAL' || origen === undefined || origen === null
+    ref && typeof ref === 'object' && !Array.isArray(ref)
+      ? ref.origen
+      : definicion.origen_plantilla ?? definicion.origen
+  return typeof origen === 'string' && origen.trim() !== '' ? origen.trim() : null
 }
 
-function normalizarDefinicionObjeto(definicion, metaFallback = null) {
-  if (!definicion) return null
-  if (Array.isArray(definicion)) {
-    return {
-      ...(metaFallback && typeof metaFallback === 'object' ? metaFallback : {}),
-      campos: definicion,
-    }
+function obtenerTipoExplicito(definicion) {
+  if (!definicion || typeof definicion !== 'object' || Array.isArray(definicion)) {
+    return null
   }
-  if (typeof definicion === 'object' && Array.isArray(definicion.campos)) {
-    return definicion
+  const tipo = definicion.clave_tipo ?? definicion.clave ?? definicion.tipo_entidad
+  return typeof tipo === 'string' && tipo.trim() !== '' ? tipo.trim() : null
+}
+
+// Exige una definición local explícita y comprobable (nunca trata null, undefined o desconocidos como locales)
+function esDefinicionLocalComprobable(definicion, claveEsperada = null) {
+  if (!tieneCamposValidos(definicion)) return false
+  const origen = obtenerOrigenExplicito(definicion)
+  if (origen !== 'CATALOGO_LOCAL') return false
+
+  const tipoDef = obtenerTipoExplicito(definicion)
+  if (!tipoDef) return false
+  if (claveEsperada && tipoDef !== String(claveEsperada).trim()) return false
+
+  return true
+}
+
+// Normaliza sin completar ni mezclar metadatos ausentes desde la referencia de la evidencia
+function normalizarDefinicionObjeto(definicion) {
+  if (!definicion || typeof definicion !== 'object' || Array.isArray(definicion)) {
+    return null
   }
-  return null
+  if (!tieneCamposValidos(definicion)) {
+    return null
+  }
+  return definicion
 }
 
 function ordenarCampos(campos = []) {
@@ -107,9 +165,38 @@ function obtenerOpcionesCampo(campo) {
   })
 }
 
+function resolverValorContextoInstitucional(nombreCampo, contexto = {}) {
+  const clave = String(nombreCampo || '').trim().toLowerCase()
+  if (clave === 'id_caso' || clave === 'caso_id') {
+    const id = contexto.idCaso ?? contexto.caso?.id_caso
+    return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : undefined
+  }
+  if (clave === 'numero_caso' || clave === 'folio_caso') {
+    const num = contexto.caso?.numero_caso
+    return typeof num === 'string' && num.trim() !== '' ? num.trim() : undefined
+  }
+  if (clave === 'id_capturista' || clave === 'capturista_id') {
+    const cap = contexto.idCapturista
+    return typeof cap === 'number' && Number.isInteger(cap) && cap > 0 ? cap : undefined
+  }
+  return undefined
+}
+
 function obtenerValorInicialCampo(campo, contexto = {}) {
-  const clave = String(campo.nombre || '').toLowerCase()
-  if (CAMPOS_SERVIDOR_OMITIR.has(clave)) return undefined
+  const clave = String(campo.nombre || '').trim().toLowerCase()
+
+  // 1. Nunca precargar campos protegidos determinados por el servidor
+  if (CAMPOS_PROTEGIDOS_OMITIR.has(clave)) return undefined
+
+  // 2. Priorizar el contexto institucional real por encima de cualquier valor predeterminado
+  if (CAMPOS_CONTEXTO_INSTITUCIONAL.has(clave)) {
+    return resolverValorContextoInstitucional(clave, contexto)
+  }
+
+  // 3. No precargar ni enviar otros campos ocultos o de solo lectura
+  if (esCampoOculto(campo) || esCampoSoloLectura(campo)) {
+    return undefined
+  }
 
   const explicito =
     campo.valor_defecto ??
@@ -119,31 +206,6 @@ function obtenerValorInicialCampo(campo, contexto = {}) {
 
   if (explicito !== undefined && explicito !== null && explicito !== '') {
     return explicito
-  }
-
-  // Campos institucionales de contexto aceptados y validados por el backend durante el alta
-  if (esCampoOculto(campo) || esCampoSoloLectura(campo)) {
-    if ((clave === 'id_caso' || clave === 'caso_id') && (contexto.idCaso ?? contexto.caso?.id_caso)) {
-      return Number(contexto.idCaso ?? contexto.caso.id_caso)
-    }
-    if ((clave === 'numero_caso' || clave === 'folio_caso') && contexto.caso?.numero_caso) {
-      return contexto.caso.numero_caso
-    }
-    if ((clave === 'id_capturista' || clave === 'capturista_id') && contexto.idCapturista) {
-      return Number(contexto.idCapturista)
-    }
-    if (clave === 'titulo_caso' && contexto.caso?.titulo) {
-      return contexto.caso.titulo
-    }
-    if (clave === 'categoria_delito' && contexto.caso?.categoria_delito) {
-      return contexto.caso.categoria_delito
-    }
-    if (clave === 'prioridad_caso' && contexto.caso?.prioridad) {
-      return contexto.caso.prioridad
-    }
-    if (clave === 'estatus_caso' && contexto.caso?.estatus) {
-      return contexto.caso.estatus
-    }
   }
 
   return undefined
@@ -382,83 +444,64 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
   )
 }
 
+// Exige origen, ID, versión positiva y tipo de entidad explícitos directamente en la definición histórica
 function coincidePlantillaExacta(definicion, meta, claveEsperada = null) {
   if (!tieneCamposValidos(definicion)) return false
-  if (!meta || typeof meta !== 'object') return false
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return false
 
-  // 1. Verificar origen === EQUIPO_5
+  // 1. Verificar origen explícito === EQUIPO_5 en ambos objetos
   if (meta.origen !== 'EQUIPO_5') return false
-  const origenDef =
-    definicion.referencia_plantilla?.origen ??
-    definicion.origen_plantilla ??
-    definicion.origen
-  if (origenDef !== undefined && origenDef !== null && origenDef !== 'EQUIPO_5') {
-    return false
-  }
+  const origenDef = obtenerOrigenExplicito(definicion)
+  if (origenDef !== 'EQUIPO_5') return false
 
-  // 2. Verificar identificador exacto
+  // 2. Validar tipos originales de id antes de cualquier conversión
   const idMeta = meta.id
+  const refDef =
+    definicion.referencia_plantilla &&
+    typeof definicion.referencia_plantilla === 'object' &&
+    !Array.isArray(definicion.referencia_plantilla)
+      ? definicion.referencia_plantilla
+      : null
   const idDef =
-    definicion.referencia_plantilla?.id ??
+    refDef?.id ??
     definicion.id ??
     definicion.id_plantilla ??
     definicion.plantilla_id
-  if (
-    idMeta === undefined ||
-    idMeta === null ||
-    String(idMeta).trim() === '' ||
-    idDef === undefined ||
-    idDef === null ||
-    String(idDef).trim() === '' ||
-    String(idDef).trim() !== String(idMeta).trim()
-  ) {
+
+  if (!esIdPlantillaValido(idMeta) || !esIdPlantillaValido(idDef)) {
+    return false
+  }
+  if (String(normalizarIdPlantilla(idDef)) !== String(normalizarIdPlantilla(idMeta))) {
     return false
   }
 
-  // 3. Verificar versión histórica exacta
-  const verMeta = Number(meta.version)
-  const verDefRaw =
-    definicion.referencia_plantilla?.version ??
+  // 3. Validar tipos originales de version (entero positivo estricto) antes de comparar
+  const verMeta = meta.version
+  const verDef =
+    refDef?.version ??
     definicion.version ??
     definicion.version_plantilla
-  const verDef = Number(verDefRaw)
-  if (
-    meta.version === undefined ||
-    meta.version === null ||
-    !Number.isInteger(verMeta) ||
-    verDefRaw === undefined ||
-    verDefRaw === null ||
-    !Number.isInteger(verDef) ||
-    verDef !== verMeta
-  ) {
+
+  if (!esVersionPositivaValida(verMeta) || !esVersionPositivaValida(verDef)) {
+    return false
+  }
+  if (verDef !== verMeta) {
     return false
   }
 
-  // 4. Verificar tipo de entidad compatible
-  const tipoDef = definicion.clave_tipo ?? definicion.clave ?? definicion.tipo_entidad
-  if (
-    claveEsperada &&
-    tipoDef !== undefined &&
-    tipoDef !== null &&
-    String(tipoDef).trim() !== '' &&
-    String(tipoDef).trim() !== String(claveEsperada).trim()
-  ) {
+  // 4. Exigir tipo de entidad explícito y coincidente en la definición histórica
+  const tipoDef = obtenerTipoExplicito(definicion)
+  if (!tipoDef) return false
+  if (claveEsperada && tipoDef !== String(claveEsperada).trim()) {
     return false
   }
 
   return true
 }
 
-// Durante el alta únicamente se envía EQUIPO_5 (con id y version explícitos) o CATALOGO_LOCAL.
-// SIN_REFERENCIA es exclusivo de respuestas de consulta y nunca se envía en POST.
+// Durante el alta únicamente se envía EQUIPO_5 (con id y version válidos) o CATALOGO_LOCAL explícito.
+// Nunca se asume CATALOGO_LOCAL cuando falta el origen.
 function validarReferenciaAlta(definicion) {
-  if (!definicion || typeof definicion !== 'object') {
-    return {
-      valida: false,
-      error: 'No se encontró una definición válida para el tipo de entidad seleccionado.',
-    }
-  }
-
   if (!tieneCamposValidos(definicion)) {
     return {
       valida: false,
@@ -466,8 +509,21 @@ function validarReferenciaAlta(definicion) {
     }
   }
 
-  const ref = definicion.referencia_plantilla
-  const origen = ref?.origen ?? definicion.origen_plantilla ?? 'CATALOGO_LOCAL'
+  const origen = obtenerOrigenExplicito(definicion)
+  if (!origen || !ORIGENES_ALTA_VALIDOS.has(origen)) {
+    return {
+      valida: false,
+      error:
+        'El tipo de entidad seleccionado no declara un origen de plantilla explícito válido (EQUIPO_5 o CATALOGO_LOCAL).',
+    }
+  }
+
+  const ref =
+    definicion.referencia_plantilla &&
+    typeof definicion.referencia_plantilla === 'object' &&
+    !Array.isArray(definicion.referencia_plantilla)
+      ? definicion.referencia_plantilla
+      : null
 
   if (origen === 'EQUIPO_5') {
     const idRaw =
@@ -480,23 +536,11 @@ function validarReferenciaAlta(definicion) {
       definicion.version ??
       definicion.version_plantilla
 
-    const idValido =
-      idRaw !== undefined &&
-      idRaw !== null &&
-      String(idRaw).trim() !== ''
-    const versionNum = Number(versionRaw)
-    const versionValida =
-      versionRaw !== undefined &&
-      versionRaw !== null &&
-      versionRaw !== '' &&
-      Number.isInteger(versionNum) &&
-      versionNum > 0
-
-    if (!idValido || !versionValida) {
+    if (!esIdPlantillaValido(idRaw) || !esVersionPositivaValida(versionRaw)) {
       return {
         valida: false,
         error:
-          'La plantilla de Equipo 5 no incluye un identificador o versión válidos. Se bloquea el registro para evitar inconsistencias.',
+          'La plantilla de Equipo 5 no incluye un identificador válido (entero o texto no vacío) o una versión entera positiva. Se bloquea el registro.',
       }
     }
 
@@ -504,22 +548,15 @@ function validarReferenciaAlta(definicion) {
       valida: true,
       referencia: {
         origen: 'EQUIPO_5',
-        id: typeof idRaw === 'number' ? idRaw : String(idRaw).trim(),
-        version: versionNum,
+        id: normalizarIdPlantilla(idRaw),
+        version: versionRaw,
       },
     }
   }
 
-  if (origen === 'CATALOGO_LOCAL') {
-    return {
-      valida: true,
-      referencia: { origen: 'CATALOGO_LOCAL' },
-    }
-  }
-
   return {
-    valida: false,
-    error: `El origen de plantilla "${origen}" no está permitido para registrar nuevas evidencias.`,
+    valida: true,
+    referencia: { origen: 'CATALOGO_LOCAL' },
   }
 }
 
@@ -575,6 +612,8 @@ export default function FormularioEvidencia({
     if (
       !metaPlantilla ||
       typeof metaPlantilla !== 'object' ||
+      Array.isArray(metaPlantilla) ||
+      typeof metaPlantilla.origen !== 'string' ||
       !ORIGENES_CONSULTA_VALIDOS.has(metaPlantilla.origen)
     ) {
       return {
@@ -587,10 +626,9 @@ export default function FormularioEvidencia({
 
     const historica = normalizarDefinicionObjeto(
       evidencia?.definicion_plantilla ?? evidencia?.plantilla_historica,
-      metaPlantilla,
     )
 
-    // Origen EQUIPO_5: exige definición histórica explícita y coincidencia exacta de origen, ID, versión, tipo y campos
+    // Origen EQUIPO_5: exige definición histórica explícita con origen, ID, versión positiva y tipo exactos
     if (metaPlantilla.origen === 'EQUIPO_5') {
       if (!historica || !coincidePlantillaExacta(historica, metaPlantilla, evidencia?.tipo?.clave)) {
         return {
@@ -602,23 +640,15 @@ export default function FormularioEvidencia({
       return { definicionActiva: historica, errorPlantillaHistorica: '', esSinReferencia: false }
     }
 
-    // Origen CATALOGO_LOCAL o SIN_REFERENCIA: nunca usar tipoVigente si este proviene de EQUIPO_5
+    // Origen CATALOGO_LOCAL o SIN_REFERENCIA: utilizar únicamente una definición local comprobable
     const sinRef = metaPlantilla.origen === 'SIN_REFERENCIA'
 
     if (historica) {
-      const origenHist =
-        historica.referencia_plantilla?.origen ??
-        historica.origen_plantilla ??
-        historica.origen
-      const tipoHist = historica.clave_tipo ?? historica.clave ?? historica.tipo_entidad
-      const tipoCompatible =
-        !tipoHist || !evidencia?.tipo?.clave || String(tipoHist) === String(evidencia.tipo.clave)
-
-      if (!tieneCamposValidos(historica) || origenHist === 'EQUIPO_5' || !tipoCompatible) {
+      if (!esDefinicionLocalComprobable(historica, evidencia?.tipo?.clave)) {
         return {
           definicionActiva: null,
           errorPlantillaHistorica:
-            'La definición local recibida para esta evidencia no es compatible con su origen histórico. Edición bloqueada.',
+            'La definición histórica entregada no corresponde a una definición local comprobable para este tipo de entidad. Edición bloqueada.',
           esSinReferencia: sinRef,
         }
       }
@@ -630,7 +660,7 @@ export default function FormularioEvidencia({
       }
     }
 
-    if (esDefinicionLocalPura(tipoVigente)) {
+    if (esDefinicionLocalComprobable(tipoVigente, evidencia?.tipo?.clave)) {
       return {
         definicionActiva: tipoVigente,
         errorPlantillaHistorica: '',
@@ -641,7 +671,7 @@ export default function FormularioEvidencia({
     return {
       definicionActiva: null,
       errorPlantillaHistorica:
-        'No está disponible la definición local de campos para este tipo de entidad (el tipo activo en catálogo proviene de Equipo 5). Edición bloqueada para preservar los atributos históricos.',
+        'No está disponible una definición local comprobable para este tipo de entidad. Edición bloqueada para preservar los atributos históricos.',
       esSinReferencia: sinRef,
     }
   }, [editando, evidencia, tipoVigente, metaPlantilla, validacionAlta])
@@ -755,37 +785,30 @@ export default function FormularioEvidencia({
       }
 
       for (const campo of camposOrdenados) {
-        const claveCampo = String(campo.nombre || '').toLowerCase()
-        if (CAMPOS_SERVIDOR_OMITIR.has(claveCampo)) continue
+        const claveCampo = String(campo.nombre || '').trim().toLowerCase()
+
+        // Nunca enviar campos institucionales protegidos o determinados por el servidor
+        if (CAMPOS_PROTEGIDOS_OMITIR.has(claveCampo)) continue
+
+        // Campos institucionales de contexto: solo se envían en alta desde el contexto real del expediente/sesión
+        if (CAMPOS_CONTEXTO_INSTITUCIONAL.has(claveCampo)) {
+          if (!editando) {
+            const valContexto = resolverValorContextoInstitucional(claveCampo, contextoCaso)
+            if (valContexto !== undefined) {
+              atributos[campo.nombre] = valContexto
+            }
+          }
+          continue
+        }
 
         const soloLectura = esCampoSoloLectura(campo)
         const oculto = esCampoOculto(campo)
 
-        if (editando) {
-          if (soloLectura || oculto) continue
-          if (!camposTocados.has(campo.nombre)) continue
-        }
+        // Evitar enviar valores de otros campos ocultos o de solo lectura que el backend rechace
+        if (soloLectura || oculto) continue
+        if (editando && !camposTocados.has(campo.nombre)) continue
 
         const raw = valores[campo.nombre]
-
-        // En alta, los campos institucionales de contexto ocultos/solo lectura se envían solo si tienen valor resuelto
-        if (!editando && (soloLectura || oculto)) {
-          if (esCampoMultiple(campo)) {
-            const listaPreset = (Array.isArray(raw) ? raw : [])
-              .map((v) => (typeof v === 'string' ? v.trim() : v))
-              .filter((v) => v !== '' && v !== null && v !== undefined)
-            if (listaPreset.length > 0) {
-              atributos[campo.nombre] = campo.tipo === 'numero' ? listaPreset.map(Number) : listaPreset
-            }
-          } else if (campo.tipo === 'booleano') {
-            if (obtenerValorInicialCampo(campo, contextoCaso) !== undefined) {
-              atributos[campo.nombre] = Boolean(raw)
-            }
-          } else if (raw !== '' && raw !== null && raw !== undefined) {
-            atributos[campo.nombre] = campo.tipo === 'numero' ? Number(raw) : raw
-          }
-          continue
-        }
 
         if (esCampoMultiple(campo)) {
           const lista = (Array.isArray(raw) ? raw : [])
