@@ -88,3 +88,8 @@ Base de revisión: b0ad8b0f93d3ebefbc56080001b1ad19b4086066.
 - J03: FOR SHARE de Juan compatible en revisión estática con orden de locks T24. J06: incompatibilidad de conexión compartida abordada en fixture T24; pendiente ejecución. J07: alta explícita en fixture especializado, fixture ordinario sigue a cargo de Juan.
 - Pendientes: servicios prefijados de Arturo y sus firmas, custodia SQLite/PG, serialización antes del commit (AT24-05), política global de etiquetas, sincronizar OpenAPI H24-05 y prueba de contrato oficial, build y aceptación. Los resultados publicados por Juan corresponden a su rama local 4f21c8c sobre central ae02a5b, no a este candidato.
 No se modificaron archivos de compañeros, main, central, SQL ni OpenAPI. No se ejecutó pytest, PostgreSQL ni build.
+
+
+## T24 v0.8 — 07/12/2026
+
+Corte previo de0fbc9: Juan publicó bd_concurrencia, timeouts y referencia local por defecto; Arturo publicó modelos, esquemas y routers (pendiente auditoría). 115e5a5 sustituye el cuerpo de entorno_pg_t24 por adaptador HTTP sobre bd_concurrencia; conserva ocho variantes concurrentes y 28 funciones/36 casos previstos. Ya no depende de helpers privados de Juan ni crea otra BD por su cuenta. Nombres PID/hash y DROP previo del fixture común requieren servidor desechable. No se ejecutó suite. 4b8f0a2 sincroniza descripción H24-05 en OpenAPI v1.3.1, sin cambios de rutas/esquemas/seguridad/SQL; db793cd agrega cuatro funciones complementarias de contrato en backend/tests/capturista, lectura directa de docs oficial, montaje único y baja histórica. AT24-07 atendido documentalmente, AT24-08 parcial hasta ejecución. No se eliminaron copias antiguas ni se modificaron archivos de compañeros.
