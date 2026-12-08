@@ -3,7 +3,7 @@
   "info": {
     "title": "UDINT - Módulo Capturista: casos asignados y evidencia (Equipo 4)",
     "description": "Contrato objetivo de implementación E4, revisión 2026-12-07 (Tarea 13). Conserva 19 rutas y 21 operaciones, incluida /health de E1; no API desplegada ni pruebas ejecutadas. Alineado con alcance v0.3, minuta/matriz/catálogo/requerimientos/modelo v0.4 y auditoría Arturo–Moisés 4e61b4a. E3 resumen y lectura sensible; E5 plantillas con histórico; E7 sin acceso directo; E8 SQL activo; E9 lista/detalle JWT + API Key; E10 resumen condicionado, no habilitado. Éxitos {ok:true,data,mensaje}; errores FastAPI {detail:...}; descarga binaria y /health exceptuados. E1 provisional, E2 definitiva pendiente. Las reglas son objetivos de aceptación, no certificación de implementación. Ver NOTAS_CONTRATO_EQ04.md.",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "x-estado": "CONTRATO_DE_IMPLEMENTACION_PENDIENTE_DE_HOMOLOGACION_Y_PRUEBAS",
     "x-base-documental": {
       "commit": "455bc165a86130bd002cb38ae83886a75cffe158",
@@ -1442,7 +1442,7 @@
             "$ref": "#/components/responses/ValidationError"
           }
         },
-        "description": "Quitar Relacion\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nBaja lógica y motivo obligatorio; registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nBaja de arista con extremo inactivo es propuesta pendiente; no habilitar sin acuerdo.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
+        "description": "Quitar Relacion\n\nEscritura: ADMINISTRADOR global o CAPTURISTA con asignación activa CAPTURISTA. Solo casos ABIERTO o EN INVESTIGACION, incluso ADMINISTRADOR; EN PAUSA/CERRADO devuelve 409. Identidad real autenticada para custodia y auditoría. No se autoriza escritura de servicio.\n\nBaja lógica y motivo obligatorio; registrar custodia de ambos extremos. CONSULTOR directo denegado; INVESTIGADOR sin asignación activa CAPTURISTA no escribe. Rechazar solicitudes identificadas como delegadas, aun con JWT válido.\n\nRegistrar movimiento con versión de evidencia vigente, sin incrementar por esta operación. Auditar actor real y resultado; atomicidad en BD y compensación de disco cuando aplique.\n\nSe permite la baja lógica de una relación activa con uno o ambos extremos inactivos, siempre que ambos pertenezcan al mismo expediente y el usuario humano esté autorizado a escribir en un caso editable. Registrar custodia de ambos extremos sin modificar su estado ni versión. El grafo conserva exclusivamente nodos y relaciones activos con ambos extremos activos.\n\nNo admite acceso delegado E9/E10; verificar identidad vigente y alcance en backend.",
         "x-autorizacion": "ESCRITURA",
         "security": [
           {
