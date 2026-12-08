@@ -1,6 +1,14 @@
-import { encabezadosSesion, tokenSesion } from '../lib/sesion.js'
+import {
+  encabezadosSesion,
+  guardarCachePerfilInstitucional,
+  limpiarCacheSesion,
+  modoDesarrolloHabilitado,
+  tokenSesion,
+  usuarioActual,
+} from '../lib/sesion.js'
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1/capturista'
+const AUTH_ME_URL = import.meta.env.VITE_API_AUTH_ME || '/api/v1/auth/me'
 const maxMbConfig = Number(import.meta.env.VITE_MAX_MB_ARCHIVO)
 export const MAX_MB_ARCHIVO =
   Number.isFinite(maxMbConfig) && maxMbConfig > 0 ? maxMbConfig : 20
@@ -102,10 +110,10 @@ function encabezadosBase(esFormData = false) {
   return headers
 }
 
-async function peticion(ruta, opciones = {}) {
+async function ejecutarFetchJson(url, opciones = {}) {
   const { method = 'GET', body, signal, esFormData = false } = opciones
   try {
-    const res = await fetch(`${API_BASE}${ruta}`, {
+    const res = await fetch(url, {
       method,
       signal,
       headers: encabezadosBase(esFormData),
@@ -144,6 +152,56 @@ async function peticion(ruta, opciones = {}) {
   }
 }
 
+async function peticion(ruta, opciones = {}) {
+  return ejecutarFetchJson(`${API_BASE}${ruta}`, opciones)
+}
+
+function normalizarPerfilInstitucional(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const fuente = raw.usuario && typeof raw.usuario === 'object' ? raw.usuario : raw
+  const idRaw = fuente.id_usuario ?? fuente.id ?? fuente.user_id ?? fuente.sub
+  const idUsuario =
+    typeof idRaw === 'number' && Number.isInteger(idRaw) && idRaw > 0
+      ? idRaw
+      : typeof idRaw === 'string' && /^\d+$/.test(idRaw.trim())
+      ? Number(idRaw.trim())
+      : null
+  const rolRaw = fuente.rol_general ?? fuente.rol ?? fuente.role ?? ''
+  const rolGeneral = typeof rolRaw === 'string' ? rolRaw.trim().toUpperCase() : ''
+
+  return {
+    ...fuente,
+    ...(idUsuario !== null ? { id_usuario: idUsuario } : {}),
+    nombre:
+      fuente.nombre ??
+      fuente.nombre_completo ??
+      fuente.username ??
+      fuente.correo ??
+      '',
+    correo: fuente.correo ?? fuente.email ?? '',
+    rol_general: rolGeneral,
+  }
+}
+
+function decodificarPayloadJwt(token) {
+  try {
+    if (typeof token !== 'string') return null
+    const partes = token.split('.')
+    if (partes.length < 2) return null
+    const base64 = partes[1].replace(/-/g, '+').replace(/_/g, '/')
+    const json = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join(''),
+    )
+    const parsed = JSON.parse(json)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 function construirQuery(params = {}) {
   const search = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => {
@@ -174,6 +232,39 @@ export async function descargarArchivo(archivo) {
 }
 
 export const api = {
+  perfilInstitucional: async (opts = {}) => {
+    try {
+      const datos = await ejecutarFetchJson(AUTH_ME_URL, opts)
+      const perfil = normalizarPerfilInstitucional(datos)
+      if (!perfil) {
+        throw crearErrorDesdeCuerpo(
+          { mensaje: 'Respuesta inválida del servicio institucional de identidad.' },
+          502,
+        )
+      }
+      return guardarCachePerfilInstitucional(perfil)
+    } catch (err) {
+      if (err?.aborted) throw err
+
+      if (err?.status === 401 || err?.status === 403) {
+        limpiarCacheSesion({ notificar: false })
+        throw err
+      }
+
+      // En entorno local aislado sin endpoint central /api/v1/auth/me, permite perfil de desarrollo
+      if (modoDesarrolloHabilitado() && (err?.status === 404 || err?.status === 405)) {
+        const localDev = normalizarPerfilInstitucional(
+          usuarioActual() || decodificarPayloadJwt(tokenSesion()),
+        )
+        if (localDev) {
+          return guardarCachePerfilInstitucional(localDev)
+        }
+      }
+
+      throw err
+    }
+  },
+
   casosAsignados: (params = {}, opts = {}) =>
     peticion(`/casos-asignados${construirQuery(params)}`, opts),
 
