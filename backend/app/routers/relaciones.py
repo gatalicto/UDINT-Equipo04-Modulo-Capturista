@@ -6,10 +6,10 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, lazyload
+from sqlalchemy.orm import Session, aliased, lazyload
 
 from app.database import get_db
-from app.models_evidencias import Etiqueta, Evidencia, EvidenciaEtiqueta, RelacionEvidencia
+from app.models_evidencias import Etiqueta, Evidencia, EvidenciaEtiqueta, RelacionEvidencia, TipoEntidad
 from app.respuestas import ok
 from app.routers.evidencias import obtener_evidencia
 from app.schemas_evidencias import EtiquetaAsignar, Motivo, RelacionCrear
@@ -282,41 +282,50 @@ def grafo_del_caso(
     """Nodos y aristas de evidencias activas del caso."""
     _rol_directo(usuario)
     verificar_lectura(db, usuario, id_caso)
-    evidencias = (
-        db.query(Evidencia)
-        .filter(Evidencia.id_caso == id_caso, Evidencia.activo.is_(True))
-        .order_by(Evidencia.id_evidencia)
-        .all()
-    )
-    ids = {e.id_evidencia for e in evidencias}
-    relaciones = (
-        db.query(RelacionEvidencia)
+    # Una sola sentencia para nodos y aristas bajo el mismo snapshot SQL.
+    # LEFT JOIN conserva evidencias aisladas; solo incorpora destinos activos
+    # del mismo caso. No bloquea escrituras ni reemplaza verificar_lectura.
+    destino = aliased(Evidencia)
+    aristas_validas = (
+        db.query(
+            RelacionEvidencia.id_relacion.label("id_relacion"),
+            RelacionEvidencia.id_evidencia_origen.label("origen"),
+            RelacionEvidencia.id_evidencia_destino.label("destino"),
+            RelacionEvidencia.tipo_relacion.label("tipo_relacion"),
+        )
+        .join(destino, destino.id_evidencia == RelacionEvidencia.id_evidencia_destino)
         .filter(
             RelacionEvidencia.activo.is_(True),
-            RelacionEvidencia.id_evidencia_origen.in_(ids),
-            RelacionEvidencia.id_evidencia_destino.in_(ids),
+            destino.activo.is_(True),
+            destino.id_caso == id_caso,
         )
-        .order_by(RelacionEvidencia.id_relacion)
+        .subquery()
+    )
+    filas = (
+        db.query(
+            Evidencia.id_evidencia,
+            TipoEntidad.clave,
+            Evidencia.valor_principal,
+            aristas_validas.c.id_relacion,
+            aristas_validas.c.origen,
+            aristas_validas.c.destino,
+            aristas_validas.c.tipo_relacion,
+        )
+        .join(TipoEntidad, TipoEntidad.id_tipo_entidad == Evidencia.id_tipo_entidad)
+        .outerjoin(aristas_validas, aristas_validas.c.origen == Evidencia.id_evidencia)
+        .filter(Evidencia.id_caso == id_caso, Evidencia.activo.is_(True))
+        .order_by(Evidencia.id_evidencia, aristas_validas.c.id_relacion)
         .all()
     )
+    nodos = {}
+    aristas = []
+    for eid, clave, valor, rid, origen, destino_id, tipo in filas:
+        nodos[eid] = {"id": eid, "tipo": clave, "etiqueta": valor}
+        if rid is not None:
+            aristas.append({"id": rid, "origen": origen, "destino": destino_id, "tipo_relacion": tipo})
     datos = {
-        "nodos": [
-            {
-                "id": e.id_evidencia,
-                "tipo": e.tipo.clave,
-                "etiqueta": e.valor_principal,
-            }
-            for e in evidencias
-        ],
-        "aristas": [
-            {
-                "id": r.id_relacion,
-                "origen": r.id_evidencia_origen,
-                "destino": r.id_evidencia_destino,
-                "tipo_relacion": r.tipo_relacion,
-            }
-            for r in relaciones
-        ],
+        "nodos": list(nodos.values()),
+        "aristas": sorted(aristas, key=lambda arista: arista["id"]),
     }
     with _mutacion(db):
         registrar_bitacora(
