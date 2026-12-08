@@ -146,13 +146,13 @@ def test_investigador_es_rol_dentro_del_caso(cliente):
     assert r.status_code == 403
 
 
-def test_api_key_no_amplia_permisos_del_usuario(cliente):
+def test_api_key_no_amplia_permisos_del_usuario(cliente, delegacion_habilitada):
     delegada = {**API_KEY_DEV, **INVESTIGADOR}
     assert cliente.get(EVIDENCIAS.format(1), headers=delegada).status_code == 200
     assert cliente.get(EVIDENCIAS.format(3), headers=delegada).status_code == 403
 
 
-def test_api_key_es_solo_lectura(cliente):
+def test_api_key_es_solo_lectura(cliente, delegacion_habilitada):
     delegada = {**API_KEY_DEV, **CAPTURISTA}
     r = cliente.post(EVIDENCIAS.format(1), json=datos_evidencia(), headers=delegada)
     assert r.status_code == 403
@@ -160,7 +160,9 @@ def test_api_key_es_solo_lectura(cliente):
     assert detalle.status_code == 200
 
 
-def test_api_key_solo_lista_y_detalle_de_evidencias(cliente, crear):
+def test_api_key_solo_lista_y_detalle_de_evidencias(
+    cliente, crear, delegacion_habilitada
+):
     """Eq. 9 delegado: nada de casos, resumen, grafo, custodia, archivos ni catálogo."""
     delegada = {**API_KEY_DEV, **CAPTURISTA}
     id_ev = crear()
@@ -254,7 +256,9 @@ def test_api_key_vacia_o_invalida_no_da_acceso(cliente, jwt_obligatorio):
     assert cliente.get(urls[0], headers=token).status_code == 200
 
 
-def test_api_key_valida_solo_lista_y_detalle(cliente, crear, monkeypatch):
+def test_api_key_valida_solo_lista_y_detalle(
+    cliente, crear, monkeypatch, delegacion_habilitada
+):
     import io
 
     from app import auth_jwt
@@ -325,7 +329,9 @@ def test_api_key_valida_solo_lista_y_detalle(cliente, crear, monkeypatch):
             assert r.status_code == 403, (rol, metodo, ruta, r.status_code)
 
 
-def test_api_key_valida_respeta_asignaciones(cliente, jwt_obligatorio):
+def test_api_key_valida_respeta_asignaciones(
+    cliente, jwt_obligatorio, delegacion_habilitada
+):
     from app.services.evidencias_seguridad import crear_jwt
 
     otro = {

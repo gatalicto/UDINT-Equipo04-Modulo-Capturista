@@ -5,10 +5,17 @@ Equipo 2 publica la definitiva:
 
 * Usuario: ``auth_jwt.obtener_usuario_actual`` (Bearer HS256 con JWT_SECRET;
   con JWT_AUTH_ENABLED=false acepta X-Dev-User-Id y X-Dev-Rol).
-* Servicio: si llega ``X-API-Key`` se valida con
-  ``auth_jwt.requerir_api_key("evidencias:leer")``. La clave identifica al
-  módulo que consulta (p. ej. Eq. 9), pero los permisos son los del usuario
-  del JWT: la clave nunca los amplía y nunca permite escribir.
+* Consultas delegadas (``X-API-Key``): FUERA DEL ALCANCE DE ENTREGA.
+  Apagadas por defecto (EVIDENCIAS_DELEGACION_HABILITADA=false): cualquier
+  ``X-API-Key`` recibe 403 después de autenticar al usuario. El código se
+  conserva como trabajo futuro, sin afirmar que sea una integración
+  homologada con E9 o E10. Si se enciende, la clave se valida con
+  ``auth_jwt.requerir_api_key("evidencias:leer")`` y los permisos siguen
+  siendo los del usuario del JWT (nunca se amplían ni permiten escribir).
+* Precedencia: primero se autentica el JWT (401 si falta o es inválido,
+  aunque venga X-API-Key); después se aplican rol, delegación y permisos.
+* Un JWT marcado como delegado (ver ``es_jwt_delegado``) nunca se acepta
+  como sesión humana ordinaria.
 
 Reglas de negocio acordadas en el equipo:
 
@@ -35,9 +42,12 @@ from dataclasses import dataclass
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
 from app import auth_jwt
 from app.database import get_db
 from app.models import AsignacionCaso, Caso
+from app.services.evidencias_config import config
 
 ROLES_GENERALES = {"ADMINISTRADOR", "CAPTURISTA", "CONSULTOR"}
 ROLES_CON_ACCESO = {"ADMINISTRADOR", "CAPTURISTA"}
@@ -47,6 +57,28 @@ RUTAS_DELEGADAS = {
     "/api/v1/capturista/evidencias/{id_evidencia}",
 }
 ESTATUS_ESCRITURA = {"ABIERTO", "EN INVESTIGACION"}
+
+# Marcas de un JWT emitido para una consulta delegada (servicio actuando en
+# nombre de un usuario). E1/E2 no han definido un formato oficial, así que
+# se reconocen las convenciones habituales:
+#   * ``delegado``/``delegated`` verdadero;
+#   * ``tipo``/``tipo_token``/``token_type``/``typ`` = DELEGADO, DELEGATED,
+#     SERVICIO o SERVICE;
+#   * ``act`` (actor, RFC 8693), ``id_credencial`` o ``servicio``.
+_CLAIMS_DELEGACION = ("act", "id_credencial", "servicio")
+_TIPOS_DELEGADOS = {"DELEGADO", "DELEGATED", "SERVICIO", "SERVICE"}
+_bearer_opcional = HTTPBearer(auto_error=False)
+
+
+def es_jwt_delegado(claims: dict) -> bool:
+    if any(claims.get(c) for c in ("delegado", "delegated")):
+        return True
+    for campo in ("tipo", "tipo_token", "token_type", "typ"):
+        if str(claims.get(campo) or "").upper() in _TIPOS_DELEGADOS:
+            return True
+    return any(claims.get(c) for c in _CLAIMS_DELEGACION)
+
+
 ALCANCE_LECTURA = "evidencias:leer"
 
 
@@ -87,8 +119,11 @@ def obtener_usuario_actual(
     request: Request,
     datos: dict = Depends(auth_jwt.obtener_usuario_actual),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    credenciales: HTTPAuthorizationCredentials | None = Depends(_bearer_opcional),
     db: Session = Depends(get_db),
 ) -> UsuarioActual:
+    # 1) La autenticación ya ocurrió en auth_jwt.obtener_usuario_actual: si
+    #    faltaba el JWT o era inválido respondió 401, haya o no X-API-Key.
     try:
         id_usuario = int(datos["id_usuario"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -101,8 +136,24 @@ def obtener_usuario_actual(
             status.HTTP_403_FORBIDDEN, "El rol CONSULTOR no tiene acceso a esta API"
         )
 
+    # 3) Un JWT delegado no es una sesión humana: sin X-API-Key se rechaza.
+    token_delegado = credenciales is not None and es_jwt_delegado(
+        auth_jwt.validar_jwt(credenciales.credentials)
+    )
+    if token_delegado and x_api_key is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Un token delegado no puede usarse como sesión de usuario",
+        )
+
     servicio = None
     if x_api_key is not None:  # una cabecera vacía también es consulta delegada
+        # 2) Usuario ya autenticado + X-API-Key con la delegación apagada → 403
+        if not config.delegacion_habilitada:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Las consultas delegadas no están habilitadas en este módulo",
+            )
         ruta = getattr(request.scope.get("route"), "path", "")
         if request.method != "GET" or ruta not in RUTAS_DELEGADAS:
             raise HTTPException(

@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
-os.environ["JWT_SECRETO"] = "secreto-de-pruebas-de-al-menos-32-bytes"
+SECRETO_PRUEBAS = "secreto-de-pruebas-de-al-menos-32-bytes"
+os.environ["JWT_SECRETO"] = SECRETO_PRUEBAS
 os.environ["ALMACEN_DIR"] = tempfile.mkdtemp(prefix="almacen_eq04_")
 os.environ["PLANTILLAS_URL"] = ""
 
@@ -407,3 +408,13 @@ def crear(cliente):
 def jwt_obligatorio(monkeypatch):
     """Como en el ambiente integrado: JWT_AUTH_ENABLED=true."""
     monkeypatch.setattr(auth_jwt, "JWT_AUTH_ENABLED", True)
+
+
+@pytest.fixture()
+def delegacion_habilitada(monkeypatch):
+    """Enciende las consultas delegadas (TRABAJO FUTURO, fuera de la entrega).
+
+    Solo para las pruebas que conservan el comportamiento delegado. En la
+    entrega oficial EVIDENCIAS_DELEGACION_HABILITADA=false.
+    """
+    monkeypatch.setattr(config, "delegacion_habilitada", True)

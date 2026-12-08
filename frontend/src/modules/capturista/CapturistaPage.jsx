@@ -11,7 +11,7 @@ import {
   tokenSesion,
 } from './lib/sesion.js'
 import DetalleCaso from './pages/DetalleCaso.jsx'
-import ListaCasos from './pages/ListaCasos.jsx'
+import CasosAsignados from './pages/CasosAsignados.jsx'
 
 // Montaje definitivo del módulo de evidencias (Equipo 4), conservando /capturista para Equipo 5
 export const RUTA_BASE_MODULO = '/evidencias'
@@ -202,12 +202,7 @@ function ContenidoCapturista({ idCasoInicial = null }) {
             version={versionSesion}
           />
         ) : (
-          <ListaCasos
-            perfilInstitucional={perfilInstitucional}
-            onAbrirCaso={abrirCaso}
-            onSeleccionarCaso={abrirCaso}
-            version={versionSesion}
-          />
+          <CasosAsignados onAbrir={abrirCaso} version={versionSesion} />
         )}
       </main>
     </div>

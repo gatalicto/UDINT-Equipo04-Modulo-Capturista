@@ -22,6 +22,14 @@ class Configuracion:
     max_archivo_mb: int = field(
         default_factory=lambda: int(os.getenv("MAX_ARCHIVO_MB", "20"))
     )
+    # Consultas delegadas con X-API-Key (Eq. 9). Fuera del alcance de entrega:
+    # apagadas por defecto; el código se conserva como trabajo futuro.
+    delegacion_habilitada: bool = field(
+        default_factory=lambda: os.getenv(
+            "EVIDENCIAS_DELEGACION_HABILITADA", "false"
+        ).lower()
+        == "true"
+    )
     # Misma zona que usa el resto de la plataforma (p. ej. Eq. 7)
     zona_horaria: ZoneInfo = ZoneInfo(
         os.getenv("UDINT_ZONA_HORARIA", "America/Mexico_City")

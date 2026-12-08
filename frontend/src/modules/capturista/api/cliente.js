@@ -7,8 +7,11 @@ import {
   usuarioActual,
 } from '../lib/sesion.js'
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1/capturista'
-const AUTH_ME_URL = import.meta.env.VITE_API_AUTH_ME || '/api/v1/auth/me'
+// Igual que el resto de la plataforma: VITE_API_URL es el HOST del backend
+const API_HOST = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+const API_BASE = `${API_HOST}/api/v1/capturista`
+// Perfil institucional del Equipo 2 (requiere Bearer)
+const AUTH_ME_URL = import.meta.env.VITE_API_AUTH_ME || `${API_HOST}/api/v1/auth/perfil`
 const maxMbConfig = Number(import.meta.env.VITE_MAX_MB_ARCHIVO)
 export const MAX_MB_ARCHIVO =
   Number.isFinite(maxMbConfig) && maxMbConfig > 0 ? maxMbConfig : 20
