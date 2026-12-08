@@ -39,6 +39,8 @@ El Equipo 4 gestiona evidencias OSINT estructuradas de expedientes autorizados. 
 | Modelo y custodia | [v0.5](../03_diseno/modelo_de_datos_de_evidencia_y_cadena_de_custodia_v0.5.md) |
 | OpenAPI | [1.5.0](../04_integracion/openapi_eq04.json) |
 | Plan | [v0.5](../05_pruebas/plan_de_pruebas_v0.5.md) |
+| Manual técnico | [PDF definitivo](../06_manuales/Manual_Tecnico_Equipo04_Final.pdf) |
+| Manual de usuario | [PDF definitivo](../06_manuales/Manual_Usuario_Equipo04_Final.pdf) |
 | Reporte final | [Resultados y limitaciones](../05_pruebas/04_Reporte_de_Pruebas.md) |
 
-Los manuales de usuario y técnico se entregan en PDF por separado. El acceso docente requiere autorización si el repositorio permanece privado. Los resultados corresponden al entorno de demostración identificado, no a una certificación de toda la plataforma.
+Los manuales definitivos están disponibles en el repositorio y se entregan también en PDF. El acceso docente requiere autorización si el repositorio permanece privado. Los resultados corresponden al entorno de demostración identificado, no a una certificación de toda la plataforma.
