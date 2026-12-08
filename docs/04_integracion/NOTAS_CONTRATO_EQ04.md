@@ -1,4 +1,4 @@
-# Contrato OpenAPI consolidado E4 — v1.3.0
+# Contrato OpenAPI consolidado E4 — v1.3.1
 
 **Fecha:** 7 de diciembre de 2026. **Responsable:** Héctor Josué Gómez Salazar — Tarea 13. **Estado:** contrato de implementación, pendiente de pruebas y revisión grupal. No sustituye el OpenAPI generado por FastAPI en el backend central.
 
@@ -120,13 +120,20 @@ El cliente reenvía referencia_plantilla en alta según contrato objetivo, y el 
 1. E1/E2: autenticación definitiva, revocación, roles vigentes, eventos de sesión y montaje único; identificación delegada E9 y política incluir_contenido=true; E10 condicionado. Mantener /health central y no duplicar rutas.
 2. E5: recibir YAML/API real, cerrar siete proyecciones/nueve claves, equivalencias, campos institucionales restantes, identidad/vigencia en todos los caminos, principal semántico, referencias dañadas, local sin IDs ficticios y protección histórica. A01–A07 de auditoría 4e61b4a.
 3. Moi: MO01–MO05 (detail estructurado, referencia de alta completa, identidad histórica estricta, fallback local seguro y contexto). No declarar compatibilidad por inspección.
-4. Custodia: orden ascendente id_movimiento; versión inicial 1, incremento solo modificación/baja; carga, relaciones, etiquetas y lecturas registran versión vigente. Servicio único, transacción, rollback/compensación disco, actor real. Permisos INVESTIGADOR sensible y denegación CONSULTOR directa ya acordados. Visibilidad etiquetas, colisión y baja de arista con extremo inactivo pendientes.
+4. Custodia: orden ascendente id_movimiento; versión inicial 1, incremento solo modificación/baja; carga, relaciones, etiquetas y lecturas registran versión vigente. Servicio único, transacción, rollback/compensación disco, actor real. Permisos INVESTIGADOR sensible y denegación CONSULTOR directa ya acordados. Visibilidad y colisión de etiquetas pendientes. Baja de relación activa con uno o ambos extremos inactivos aprobada por los cuatro integrantes, si pertenecen al mismo caso editable y el usuario humano tiene permiso de escritura; custodia de ambos extremos sin incrementar versión. Grafo solo activo.
 5. Estadísticas E4 solo ADMINISTRADOR, actividad por fecha_registro/fecha_carga; búsqueda por fecha_obtencion, zona horaria e inclusividad pendientes. E8 SQL directo y conteos activos, sin confundir registros de hash con verificaciones.
 6. Consolidar backend central, routers/ORM/seguridad, fixtures T24 coordinados con Juan, pruebas API/PostgreSQL/UI del mismo commit. No modificar SQL aprobado ni volúmenes compartidos.
 7. Trazabilidad: CAT-01–CAT-18, HU-10 CA-01–CA-17, MD-01–MD-16, M01–M29; actualizar plan v0.4 después. E10 variante positiva condicionada; E7 consumo directo no aplica. Los resultados históricos de otros cortes no acreditan este contrato.
 
 **Comprobación estática de esta actualización:** JSON parseado, 19 rutas, 21 operaciones y sus operationId idénticos a v1.2.0; 37 esquemas, 154 referencias locales resueltas, parámetros de ruta y esquemas de seguridad referenciados comprobados. No se ejecutó un validador OpenAPI externo, pytest, compilación frontend ni API real E5. Validación formal OpenAPI 3.1 y comparación con /openapi.json generado siguen pendientes.
 
-[Contrato v1.3.0, commit cdeace9](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/blob/cdeace92537d78938049ed34f43a89bf5b5e8099/docs/04_integracion/openapi_eq04.json) · [Auditoría base 4e61b4a](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/4e61b4adbd2459d6faaa2fb40bd9957e0ae74f1e) · [Matriz v0.4](../07_gestion/Matriz_adecuaciones_Equipo4_v0.4.xlsx) · [Plan vigente v0.3](../05_pruebas/plan_de_pruebas.md).
+[Contrato v1.3.0, commit cdeace9](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/blob/cdeace92537d78938049ed34f43a89bf5b5e8099/docs/04_integracion/openapi_eq04.json) · [Auditoría base 4e61b4a](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/4e61b4adbd2459d6faaa2fb40bd9957e0ae74f1e) · [Matriz v0.4](../07_gestion/Matriz_adecuaciones_Equipo4_v0.4.xlsx) · [Plan vigente v0.4](../05_pruebas/plan_de_pruebas.md).
 
 No se modifica código fuente, migración SQL ni archivos de otros equipos.
+
+
+## Revisión v1.3.1 (07/12/2026)
+
+El commit 4b8f0a2 sincroniza la descripción de PATCH /relaciones/{id_relacion}/baja con el acuerdo H24-05. Se conservan rutas, métodos, operationId, parámetros, esquemas y seguridad; solo cambian info.version y esa descripción. No habilita E10 ni modifica SQL. La versión histórica v1.3.0 permanece en Git.
+
+El commit db793cd añade backend/tests/capturista/test_contrato_openapi.py, que lee directamente este contrato oficial desde docs/04_integracion (sin copia JSON). Conserva comprobaciones de respuesta y encabezado documentado, exige códigos esperados, añade montaje único y baja histórica. Requiere incluir docs/04_integracion/openapi_eq04.json en el entorno central de pruebas y jsonschema. No se ha ejecutado pytest ni se ha validado formalmente el contrato OpenAPI 3.1 completo. La prueba de encabezado es documental, no verifica CORS ni descarga efectiva. Mantener copia y prueba antiguas hasta limpieza coordinada.
