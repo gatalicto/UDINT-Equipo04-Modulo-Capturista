@@ -78,3 +78,13 @@ No se cambió router, grafo, SQL, OpenAPI, main, central ni archivos de compañe
 - `3f505a0`: AT24-03, consulta de grafo en una sentencia SQL con LEFT JOIN a subconsulta de aristas activas y destinos activos del mismo caso. Conserva nodos aislados, orden de IDs y auditoría. Snapshot único para datos del grafo, no para autorización previa. Sin cambios a contrato o SQL de migración. Pendiente de ejecución y revisión de plan SQL.
 - `876ca1e`: añade regresión para nodos aislados, exclusión de otro caso y aristas históricas. Suite backend: 27 funciones, 34 casos previstos, no ejecutados. 
 - AT24-01/02/04/05/07/08 siguen pendientes de servicios comunes, decisiones o pruebas. No borrar duplicados ni modificar OpenAPI sin sincronización acordada. Sin cambios a main, fork o central.
+
+
+## Candidato T24 v0.7 — homologación Juan — 07/12/2026
+
+Base de revisión: b0ad8b0f93d3ebefbc56080001b1ad19b4086066.
+- e18afef: usa evidencias_respuestas.ok y usuario.ip normalizada; elimina guardia Header redundante, conserva comprobación de rol humano y servicio ausente. Seguridad común autentica antes de restringir rutas delegadas. AT24-01 parcialmente atendido; identidad vigente/revocación y delegación sin key siguen pendientes institucionales.
+- 6729d72: fixture especializado entorno_pg_t24 sobre infraestructura de motor_postgres, crea BD aleatoria por escenario, aplica migraciones del compose y confirma semilla; sesiones independientes, lock_timeout 5s, statement_timeout 15s, limpieza finally. No usa savepoints compartidos para ocho casos concurrentes. Requiere servidor desechable con permisos CREATE/DROP DATABASE y acceso a postgres; no ejecutar en servidor grupal/productivo. Depende de helpers privados _migraciones_en_orden y _sembrar del conftest de Juan (coordinar estabilidad). Prueba parametrizada adicional sin JWT con API Key vacía o ficticia espera 401. 28 funciones/36 casos backend previstos, sin ejecución. Siete comprobaciones geométricas anteriores sin cambios.
+- J03: FOR SHARE de Juan compatible en revisión estática con orden de locks T24. J06: incompatibilidad de conexión compartida abordada en fixture T24; pendiente ejecución. J07: alta explícita en fixture especializado, fixture ordinario sigue a cargo de Juan.
+- Pendientes: servicios prefijados de Arturo y sus firmas, custodia SQLite/PG, serialización antes del commit (AT24-05), política global de etiquetas, sincronizar OpenAPI H24-05 y prueba de contrato oficial, build y aceptación. Los resultados publicados por Juan corresponden a su rama local 4f21c8c sobre central ae02a5b, no a este candidato.
+No se modificaron archivos de compañeros, main, central, SQL ni OpenAPI. No se ejecutó pytest, PostgreSQL ni build.
