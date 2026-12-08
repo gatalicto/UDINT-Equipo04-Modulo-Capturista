@@ -9,12 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import AsignacionCaso, Caso
-from app.models_evidencias import Etiqueta, Evidencia
+from app.models_evidencias import Etiqueta, Evidencia, EvidenciaEtiqueta
 from app.services.evidencias_respuestas import ok
 from app.services.evidencias_seguridad import (
     ESTATUS_ESCRITURA,
     UsuarioActual,
     obtener_usuario_actual,
+    rol_compatible,
 )
 from app.services import evidencias_plantillas as plantillas
 
@@ -142,9 +143,36 @@ def listar_tipos_entidad(
 @router.get("/etiquetas")
 def listar_etiquetas(
     db: Session = Depends(get_db),
-    _: UsuarioActual = Depends(obtener_usuario_actual),
+    usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
-    etiquetas = db.query(Etiqueta).order_by(Etiqueta.nombre).all()
+    """Etiquetas visibles para el usuario (acuerdo H24-06.2).
+
+    * ADMINISTRADOR: catálogo global completo.
+    * Los demás: solo etiquetas asociadas a evidencias activas de casos donde
+      tienen una asignación activa (cualquier rol_en_caso, igual que
+      verificar_lectura). Sin casos autorizados, la lista sale vacía.
+
+    Solo se devuelven id, nombre y color: nunca asociaciones, conteos ni
+    casos. CONSULTOR y las consultas delegadas ya se rechazan en
+    obtener_usuario_actual.
+    """
+    consulta = db.query(Etiqueta)
+    if not usuario.es_admin:
+        if not rol_compatible(usuario):
+            return ok([])
+        visibles = (
+            db.query(EvidenciaEtiqueta.id_etiqueta)
+            .join(Evidencia, Evidencia.id_evidencia == EvidenciaEtiqueta.id_evidencia)
+            .join(
+                AsignacionCaso,
+                (AsignacionCaso.id_caso == Evidencia.id_caso)
+                & (AsignacionCaso.id_usuario == usuario.id_usuario)
+                & AsignacionCaso.activo.is_(True),
+            )
+            .filter(Evidencia.activo.is_(True))
+        )
+        consulta = consulta.filter(Etiqueta.id_etiqueta.in_(visibles))
+    etiquetas = consulta.order_by(Etiqueta.nombre).all()
     return ok(
         [
             {"id_etiqueta": e.id_etiqueta, "nombre": e.nombre, "color": e.color}
