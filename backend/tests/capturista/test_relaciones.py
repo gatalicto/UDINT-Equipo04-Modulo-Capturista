@@ -759,3 +759,30 @@ def test_sin_jwt_precede_restriccion_delegada(cliente, jwt_obligatorio, clave):
     for ruta in ("/tipos-relacion", "/casos/1/grafo"):
         r = cliente.get(BASE + ruta, headers={"X-API-Key": clave})
         assert r.status_code == 401, r.text
+
+
+@pytest.mark.parametrize("operacion", ["relacion", "etiqueta"])
+def test_rollback_si_falla_construccion_respuesta(cliente, crear, sesion_bd, monkeypatch, operacion):
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.45"})
+    antes = _estado_mutaciones(sesion_bd)
+
+    def falla(*args, **kwargs):
+        raise RuntimeError("fallo simulado de respuesta T24")
+
+    # El fallo ocurre después de preparar la mutación y antes del commit.
+    with monkeypatch.context() as m:
+        m.setattr(relaciones, "relacion_a_dict" if operacion == "relacion" else "ok", falla)
+        with pytest.raises(RuntimeError, match="fallo simulado de respuesta T24"):
+            if operacion == "relacion":
+                relacionar(cliente, a, b)
+            else:
+                cliente.post(f"{BASE}/evidencias/{a}/etiquetas",
+                             json={"nombre": "rollback-respuesta"}, headers=CAPTURISTA)
+    assert _estado_mutaciones(sesion_bd) == antes
+    # Una repetición legítima debe poder completarse, no encontrar un duplicado.
+    if operacion == "relacion":
+        r = relacionar(cliente, a, b)
+    else:
+        r = cliente.post(f"{BASE}/evidencias/{a}/etiquetas",
+                         json={"nombre": "rollback-respuesta"}, headers=CAPTURISTA)
+    assert r.status_code == 201, r.text
