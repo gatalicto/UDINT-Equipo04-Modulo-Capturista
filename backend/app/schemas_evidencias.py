@@ -1,114 +1,90 @@
-from datetime import datetime
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+"""Esquemas de entrada de la API de evidencia (contrato OpenAPI Eq 4 v1.1.0)."""
+
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, Optional
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+CLAVES_TIPO = Literal[
+    "PERSONA", "ALIAS", "CORREO", "TELEFONO", "DOMINIO", "IP",
+    "PERFIL_RED_SOCIAL", "UBICACION", "ORGANIZACION", "VEHICULO",
+    "IMAGEN", "DOCUMENTO",
+]  # fmt: skip
+COLORES = Literal["cyan", "emerald", "amber", "rose", "violet", "sky", "slate"]
 
 
-class MetadatosPlantilla(BaseModel):
-    plantilla_id: Optional[str] = None
-    codigo: Optional[str] = None
-    version: Optional[str] = None
-    hash_definicion: Optional[str] = None
-
-    model_config = ConfigDict(extra="allow")
+def _no_futura(valor: Optional[datetime]) -> Optional[datetime]:
+    if valor and valor > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise ValueError("La fecha de obtención no puede estar en el futuro")
+    return valor
 
 
-class EvidenciaCreate(BaseModel):
-    folio: str = Field(..., min_length=3, max_length=64)
-    expediente_id: int = Field(..., gt=0)
-    titulo: str = Field(..., min_length=3, max_length=255)
-    descripcion: Optional[str] = None
-    tipo_evidencia: str = Field(..., min_length=2, max_length=80)
-    estado: str = Field(default="REGISTRADA", max_length=40)
-    atributos: Dict[str, Any] = Field(default_factory=dict)
-    motivo_custodia: str = Field(
-        default="Registro inicial de evidencia", min_length=3, max_length=500
-    )
-
-    @field_validator("atributos")
-    @classmethod
-    def validar_estructura_atributos(cls, v: Dict[str, Any]) -> Dict[str, Any]:
-        if "_plantilla" in v and v["_plantilla"] is not None:
-            if not isinstance(v["_plantilla"], dict):
-                raise ValueError("El metadato reservado '_plantilla' debe ser un objeto JSON.")
-        return v
+class _Entrada(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
-class EvidenciaUpdate(BaseModel):
-    titulo: Optional[str] = Field(default=None, min_length=3, max_length=255)
-    descripcion: Optional[str] = None
-    tipo_evidencia: Optional[str] = Field(default=None, min_length=2, max_length=80)
-    estado: Optional[str] = Field(default=None, max_length=40)
-    atributos: Optional[Dict[str, Any]] = None
-    motivo_custodia: str = Field(..., min_length=3, max_length=500)
+class ReferenciaPlantilla(_Entrada):
+    origen: Literal["EQUIPO_5", "CATALOGO_LOCAL"]
+    id: Optional[str] = Field(None, min_length=1, max_length=100)
+    version: Optional[int] = Field(None, ge=1)
 
-    @field_validator("atributos")
-    @classmethod
-    def validar_estructura_atributos(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        if v is not None and "_plantilla" in v and v["_plantilla"] is not None:
-            if not isinstance(v["_plantilla"], dict):
-                raise ValueError("El metadato reservado '_plantilla' debe ser un objeto JSON.")
-        return v
+    @model_validator(mode="after")
+    def _completa(self):
+        if self.origen == "EQUIPO_5" and (not self.id or self.version is None):
+            raise ValueError("EQUIPO_5 requiere id y version")
+        if self.origen == "CATALOGO_LOCAL" and (self.id is not None or self.version is not None):
+            raise ValueError("CATALOGO_LOCAL no admite id ni version")
+        return self
 
 
-class EvidenciaBajaLogica(BaseModel):
+class EvidenciaCrear(_Entrada):
+    id_tipo_entidad: Optional[int] = Field(None, gt=0)
+    clave_tipo: Optional[CLAVES_TIPO] = None
+    plantilla_id: Optional[str] = Field(None, min_length=1, max_length=100)
+    referencia_plantilla: Optional[ReferenciaPlantilla] = None
+    atributos: dict[str, Any]
+    fuente: str = Field(..., min_length=3, max_length=300)
+    herramienta: str = Field(..., min_length=2, max_length=150)
+    fecha_obtencion: AwareDatetime
+    notas: Optional[str] = Field(None, max_length=5000)
+
+    _fecha = field_validator("fecha_obtencion")(_no_futura)
+
+    @model_validator(mode="after")
+    def _tipo(self):
+        if self.id_tipo_entidad is None and self.clave_tipo is None:
+            raise ValueError("Indique id_tipo_entidad o clave_tipo")
+        return self
+
+
+class EvidenciaActualizar(_Entrada):
+    motivo: str = Field(..., min_length=5, max_length=500)
+    atributos: Optional[dict[str, Any]] = None
+    fuente: Optional[str] = Field(None, min_length=3, max_length=300)
+    herramienta: Optional[str] = Field(None, min_length=2, max_length=150)
+    fecha_obtencion: Optional[AwareDatetime] = None
+    notas: Optional[str] = Field(None, max_length=5000)
+
+    _fecha = field_validator("fecha_obtencion")(_no_futura)
+
+
+class Motivo(_Entrada):
     motivo: str = Field(..., min_length=5, max_length=500)
 
 
-class ArchivoEvidenciaOut(BaseModel):
-    id: int
-    evidencia_id: int
-    nombre_original: str
-    mime_type: str
-    tamano_bytes: int
-    sha256: str
-    activo: bool
-    subido_por: int
-    creado_en: datetime
-
-    model_config = ConfigDict(from_attributes=True)
+class RelacionCrear(_Entrada):
+    id_evidencia_destino: int = Field(..., gt=0)
+    tipo_relacion: str = Field(..., min_length=3, max_length=50)
+    descripcion: Optional[str] = Field(None, max_length=1000)
 
 
-class VerificacionIntegridadOut(BaseModel):
-    archivo_id: int
-    evidencia_id: int
-    sha256_registrado: str
-    sha256_actual: str
-    integro: bool
-    verificado_en: datetime
-
-
-class CadenaCustodiaOut(BaseModel):
-    id: int
-    evidencia_id: int
-    archivo_id: Optional[int] = None
-    accion: str
-    version: int
-    motivo: str
-    datos_anteriores: Optional[Dict[str, Any]] = None
-    datos_nuevos: Optional[Dict[str, Any]] = None
-    usuario_id: Optional[int] = None
-    origen_servicio: Optional[str] = None
-    ip_origen: Optional[str] = None
-    creado_en: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class EvidenciaOut(BaseModel):
-    id: int
-    folio: str
-    expediente_id: int
-    titulo: str
-    descripcion: Optional[str] = None
-    tipo_evidencia: str
-    estado: str
-    atributos: Dict[str, Any]
-    version: int
-    activo: bool
-    creado_por: int
-    actualizado_por: Optional[int] = None
-    creado_en: datetime
-    actualizado_en: datetime
-    archivos: List[ArchivoEvidenciaOut] = Field(default_factory=list)
-
-    model_config = ConfigDict(from_attributes=True)
+class EtiquetaAsignar(_Entrada):
+    nombre: str = Field(..., min_length=2, max_length=40)
+    color: COLORES = "cyan"
