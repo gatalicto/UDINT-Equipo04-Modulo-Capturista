@@ -8,6 +8,8 @@ from fastapi import HTTPException
 
 from app.services.plantillas import (
     ErrorPlantillaHistorica,
+    es_campo_institucional,
+    fijar_principal,
     construir_catalogo_tipos,
     inyectar_metadatos_plantilla,
     normalizar_plantilla_e5,
@@ -212,12 +214,13 @@ def test_historica_exige_coincidencia_exacta():
         assert resolver_plantilla_edicion(tipo, attrs, None)["version"] == 1
 
 
-def test_e5_401_403_no_se_oculta():
+@pytest.mark.parametrize("codigo", [401, 403])
+def test_e5_401_403_no_se_oculta(codigo):
     import httpx
     from app.services import plantillas as pl
 
     class R:
-        status_code = 403
+        status_code = codigo
 
     class C:
         def __init__(self, *a, **k): ...
@@ -229,7 +232,7 @@ def test_e5_401_403_no_se_oculta():
          patch.object(httpx, "Client", C):
         with pytest.raises(HTTPException) as exc:
             pl.consultar_detalle_e5("telefono", "Bearer x")
-    assert exc.value.status_code == 403
+    assert exc.value.status_code == codigo
 
 
 def test_historica_sin_id_version_o_tipo_se_bloquea():
@@ -326,3 +329,126 @@ def test_solo_lectura_e_historicos_en_edicion():
     assert exc.value.status_code == 422
     with pytest.raises(HTTPException):
         _atributos_edicion(tipo, actuales, {"a": "Nuevo", "viejo": 2}, campos)
+
+
+# --- Campos institucionales y campo principal (quinta auditoría) ------------
+
+
+def _e5_institucional(version=1):
+    """Plantilla estilo E5: tipo_entidad y campos institucionales requeridos al inicio."""
+    inst = {"requerido": True, "oculto": True, "solo_lectura": True, "tipo": "integer"}
+    return {
+        "id": "telefono",
+        "tipo_entidad": "TELEFONO",
+        "version": version,
+        "campos": [
+            dict(inst, nombre="id_caso"),
+            dict(inst, nombre="numero_caso", tipo="string"),
+            dict(inst, nombre="id_capturista"),
+            {"nombre": "numero", "tipo": "phone", "requerido": True},
+            {"nombre": "operador", "tipo": "string"},
+        ],
+    }
+
+
+def test_institucionales_se_marcan_y_no_son_requeridos():
+    norm = normalizar_plantilla_e5(_e5_institucional())
+    assert norm["clave_tipo"] == "TELEFONO" and norm["clave_tipo_explicita"] is True
+    inst = [c for c in norm["campos"] if es_campo_institucional(c)]
+    assert [c["nombre"] for c in inst] == ["id_caso", "numero_caso", "id_capturista"]
+    for c in inst:
+        assert c["institucional"] and c["oculto"] and c["solo_lectura"]
+        assert c["requerido"] is False and c["obligatorio"] is False and not c["principal"]
+
+
+def test_principal_corresponde_al_tipo_y_no_al_primer_obligatorio():
+    tipo = _tipo_telefono_local()
+    norm = fijar_principal(normalizar_plantilla_e5(_e5_institucional()), tipo)
+    principales = [c["nombre"] for c in norm["campos"] if c["principal"]]
+    assert principales == ["numero"]
+    # sin coincidencia con el tipo: no se adivina
+    otro = SimpleNamespace(clave="DOMINIO", atributos=[])
+    sin = fijar_principal(normalizar_plantilla_e5(_e5_institucional()), otro)
+    assert not any(c["principal"] for c in sin["campos"])
+    # el principal explícito de E5 gana, pero nunca uno institucional
+    det = _e5_institucional()
+    det["campos"][0]["principal"] = True
+    det["campos"][4]["principal"] = True
+    norm = fijar_principal(normalizar_plantilla_e5(det), tipo)
+    assert [c["nombre"] for c in norm["campos"] if c["principal"]] == ["operador"]
+
+
+def test_alta_e5_con_institucionales_resuelve_principal():
+    tipo = _tipo_telefono_local()
+    ref = {"origen": "EQUIPO_5", "id": "telefono", "version": 1}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5_institucional()):
+        plantilla = resolver_plantilla_creacion(tipo, None, referencia=ref)
+    assert [c["nombre"] for c in plantilla["campos"] if c["principal"]] == ["numero"]
+
+
+def test_alta_bloqueada_si_no_se_determina_principal():
+    tipo = SimpleNamespace(clave="TELEFONO", atributos=[])  # sin pista local
+    det = _e5_institucional()
+    det["campos"][3]["tipo"] = "string"  # ni nombre ni tipo coinciden
+    ref = {"origen": "EQUIPO_5", "id": "telefono", "version": 1}
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=det):
+        with pytest.raises(HTTPException) as exc:
+            resolver_plantilla_creacion(tipo, None, referencia=ref)
+    assert exc.value.status_code == 422
+
+
+def test_compatibilidad_exige_plantilla_completa_y_mismo_tipo():
+    tipo = _tipo_telefono_local()
+    sin_tipo = _e5_institucional()
+    sin_tipo.pop("tipo_entidad")
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=sin_tipo):
+        assert resolver_plantilla_creacion(tipo, None)["origen"] == "CATALOGO_LOCAL"
+    otro_tipo = dict(_e5_institucional(), tipo_entidad="CORREO")
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=otro_tipo):
+        assert resolver_plantilla_creacion(tipo, None)["origen"] == "CATALOGO_LOCAL"
+    with patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5_institucional()):
+        assert resolver_plantilla_creacion(tipo, None)["origen"] == "EQUIPO_5"
+
+
+def test_catalogo_omite_plantillas_incompletas_o_sin_principal():
+    tipo = _tipo_telefono_local()
+    listado = [{"id": "telefono"}]
+    incompleta = _e5_institucional()
+    incompleta.pop("version")
+    with patch("app.services.plantillas.consultar_listado_e5", return_value=listado), \
+         patch("app.services.plantillas.consultar_detalle_e5", return_value=incompleta):
+        assert construir_catalogo_tipos([tipo], None)[0]["origen_plantilla"] == "CATALOGO_LOCAL"
+    with patch("app.services.plantillas.consultar_listado_e5", return_value=listado), \
+         patch("app.services.plantillas.consultar_detalle_e5", return_value=_e5_institucional()):
+        item = construir_catalogo_tipos([tipo], None)[0]
+    assert item["origen_plantilla"] == "EQUIPO_5"
+    assert [c["nombre"] for c in item["campos"] if c["principal"]] == ["numero"]
+
+
+def test_tipo_dato_sin_equivalencia_se_conserva_para_diagnostico():
+    det = {"id": "p", "version": 1, "campos": [{"nombre": "x", "tipo_dato": "vinculo"}]}
+    campo = normalizar_plantilla_e5(det)["campos"][0]
+    assert campo["tipo"] == "texto" and campo["tipo_origen_e5"] == "vinculo"
+
+
+def test_alta_y_edicion_no_exigen_ni_aceptan_institucionales():
+    from app.routers.evidencias import _atributos_edicion, _valor_principal
+
+    tipo = _tipo_telefono_local()
+    campos = fijar_principal(normalizar_plantilla_e5(_e5_institucional()), tipo)["campos"]
+    # alta: el formulario no manda los institucionales y el alta NO falla
+    limpios, principal = _valor_principal(tipo, {"numero": "+524441234567"}, campos)
+    assert principal == "+524441234567"
+    assert not set(limpios) & {"id_caso", "numero_caso", "id_capturista"}
+    # el cliente no puede suplantarlos
+    with pytest.raises(HTTPException) as exc:
+        _valor_principal(tipo, {"numero": "+524441234567", "id_capturista": 99}, campos)
+    assert exc.value.status_code == 422
+    # edición: distinto valor -> 422; igual al histórico -> se conserva
+    actuales = {"numero": "+524441234567", "id_caso": 7}
+    with pytest.raises(HTTPException):
+        _atributos_edicion(tipo, actuales, {"numero": "+524441234567", "id_caso": 8}, campos)
+    limpios, _ = _atributos_edicion(
+        tipo, actuales, {"numero": "+524441234567", "id_caso": 7}, campos
+    )
+    assert limpios["id_caso"] == 7
