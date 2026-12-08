@@ -3,7 +3,7 @@
 import re
 from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, lazyload
@@ -23,8 +23,18 @@ from app.services.custodia import registrar_bitacora, registrar_movimiento
 from app.services.serializacion import relacion_a_dict
 from app.services.validacion import limpiar_texto, validar_tipo_relacion
 
+def _rechazar_clave_delegada(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
+    """Defensa adicional: ninguna operación RF-04.06 admite API Key.
+
+    No identifica por sí sola tokens delegados sin cabecera; depende de E1/E2.
+    """
+    if x_api_key is not None:
+        raise HTTPException(403, "Las consultas delegadas no admiten esta operación")
+
+
 router = APIRouter(
-    prefix="/api/v1/capturista", tags=["Capturista: relaciones y etiquetas"]
+    prefix="/api/v1/capturista", tags=["Capturista: relaciones y etiquetas"],
+    dependencies=[Depends(_rechazar_clave_delegada)],
 )
 
 TIPOS_RELACION_SUGERIDOS = [
@@ -44,8 +54,8 @@ _NOMBRE_ETIQUETA = re.compile(r"^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ _\-
 
 
 def _rol_directo(usuario: UsuarioActual) -> None:
-    """No habilitar CONSULTOR ni SERVICIO hasta acordar su política."""
-    if usuario.rol not in {"ADMINISTRADOR", "CAPTURISTA"}:
+    """Solo roles humanos autorizados; la identidad definitiva es compartida."""
+    if getattr(usuario, "servicio", None) is not None or usuario.rol not in {"ADMINISTRADOR", "CAPTURISTA"}:
         raise HTTPException(403, "Rol sin permiso para esta operación")
 
 
