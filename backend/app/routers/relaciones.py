@@ -202,8 +202,9 @@ def relacionar_evidencias(
                 accion_bitacora="RELACIONAR_EVIDENCIA",
                 ip=usuario.ip,
             )
-    db.refresh(relacion)
-    return ok(relacion_a_dict(relacion, id_evidencia), "Relación registrada")
+        db.flush()
+        respuesta = ok(relacion_a_dict(relacion, id_evidencia), "Relación registrada")
+    return respuesta
 
 
 @router.patch("/relaciones/{id_relacion}/baja")
@@ -340,7 +341,7 @@ def etiquetar_evidencia(
     verificar_escritura(db, usuario, evidencia.id_caso)
     _activa(evidencia)
     nombre = (limpiar_texto(payload.nombre, 40) or "").lower()
-    if not _NOMBRE_ETIQUETA.match(nombre):
+    if not _NOMBRE_ETIQUETA.fullmatch(nombre):
         raise HTTPException(
             422, "Etiqueta no válida (2 a 40 caracteres: letras, números, espacios, guiones o guiones bajos)"
         )
@@ -372,14 +373,16 @@ def etiquetar_evidencia(
             accion_bitacora="ETIQUETAR_EVIDENCIA",
             ip=usuario.ip,
         )
-    return ok(
-        {
-            "id_etiqueta": etiqueta.id_etiqueta,
-            "nombre": etiqueta.nombre,
-            "color": etiqueta.color,
-        },
-        "Etiqueta asignada",
-    )
+        db.flush()
+        respuesta = ok(
+            {
+                "id_etiqueta": etiqueta.id_etiqueta,
+                "nombre": etiqueta.nombre,
+                "color": etiqueta.color,
+            },
+            "Etiqueta asignada",
+        )
+    return respuesta
 
 
 @router.delete("/evidencias/{id_evidencia}/etiquetas/{id_etiqueta}")
