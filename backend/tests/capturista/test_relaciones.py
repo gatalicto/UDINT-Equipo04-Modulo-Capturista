@@ -608,7 +608,9 @@ def _fila_concurrente(db, objetivo, eid):
     if objetivo == "asignacion":
         return db.query(AsignacionCaso).filter_by(
             id_caso=1, id_usuario=2, rol_en_caso="CAPTURISTA", activo=True)
-    return db.query(Evidencia).filter_by(id_evidencia=eid)
+    from sqlalchemy.orm import lazyload
+
+    return db.query(Evidencia).options(lazyload("*")).filter_by(id_evidencia=eid)
 
 
 def _cambio_externo(sesion_bd, objetivo, eid):
