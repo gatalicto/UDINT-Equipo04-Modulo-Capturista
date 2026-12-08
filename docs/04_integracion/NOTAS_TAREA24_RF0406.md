@@ -105,3 +105,56 @@ bdec9dc: test_contrato_openapi.py utiliza ruta_repo y contrato único, seleccion
 ## T24 v0.10 — atomicidad de respuestas (07/12/2026)
 
 Corte inicial dccaa6d: Arturo recuperó modelos, esquemas y servicios. Las firmas registrar_movimiento, registrar_bitacora y relacion_a_dict son compatibles estáticamente; archivos_evidencia.py sigue incompatible (A21), no se cambia código ajeno. a07f750: las altas de relación y etiqueta preparan ok() (incluye jsonable_encoder) dentro de _mutacion tras flush, antes de commit; se elimina refresh posterior de relación y acceso ORM posterior de etiqueta. fullmatch para nombre de etiqueta. AT24-05 atendido para construcción de respuesta, no garantiza entrega HTTP ni elimina fallos posteriores de transporte. 9d42df0: regresión parametrizada de fallo de serialización/ok, verifica snapshot de relaciones, asignaciones, catálogo, custodia y bitácora sin cambios, y reintento 201. 29 funciones/38 casos backend previstos, cinco funciones contractuales y siete comprobaciones geométricas previas; sin nueva ejecución. AT24-04 política de etiqueta global pendiente de acuerdo, AT24-01 identidad institucional pendiente, AT24-02/03/06/08 requieren ejecución integrada, AT24-07 descripción contractual sincronizada; validación formal OpenAPI pendiente. No se modificó SQL, contrato, central ni archivos de compañeros.
+
+
+## T24 v0.11 — cierre documental individual (08/12/2026)
+
+**Responsable:** Héctor Josué Gómez Salazar, Analista y Diseñador. **Corte revisado:** `83a6be112b480d695d78ffc0c561abe4e264aa57`. Propuesta de cierre para revisión conjunta, no aprobación docente ni cierre funcional integral. El código E4 no se incorporará al central por cierre de recepción de código comunicado por el equipo; permanece en la rama exclusiva. Se recomienda conservar la implementación para demostración y no modificar unilateralmente políticas pendientes. Este apartado no altera los antecedentes anteriores; sus estados históricos deben leerse con su fecha.
+
+### Inventario y trazabilidad
+
+| Componente | Blob al corte | Aportación |
+| --- | --- | --- |
+| [relaciones.py](../../backend/app/routers/relaciones.py) | 4e396801014ba87ffbb9c9387f38d689df91927f | Seis operaciones, autorización, bloqueo, transacciones, relaciones, etiquetas y grafo. |
+| [GrafoRelaciones.jsx](../../frontend/src/modules/capturista/components/GrafoRelaciones.jsx) | 8b27fa014bf2fedac5295e3722d4ddb10cfac73f | SVG, navegación por nodos, teclado y estado vacío. |
+| [geometriaGrafo.mjs](../../frontend/src/modules/capturista/lib/geometriaGrafo.mjs) | a5bb458f95f0f89ef22018a2ad35ed6604de71a8 | Normalización, recorrido en anchura, distribución elíptica adaptativa y carriles de curvas. |
+| [test_relaciones.py](../../backend/tests/capturista/test_relaciones.py) | db789d8a9fe4efdf222a521c26fb26ae77f5663d | 29 funciones, 38 casos previstos con parametrizaciones; ocho variantes requieren PG. |
+| [geometriaGrafo.test.mjs](../../frontend/tests/geometriaGrafo.test.mjs) | 94e83b14105ebb95c2e6344065d0172fe9d35dab | Siete comprobaciones geométricas, no aceptación UI. |
+| [test_contrato_openapi.py](../../backend/tests/capturista/test_contrato_openapi.py) | f6a41ff98afe099344c37aa5cd559e5a9201cf1f | Cinco funciones contractuales; adaptación posterior de montaje coordinada con Juan. |
+| [casos_asignados.py](../../backend/app/routers/casos_asignados.py) | b427110fe33952d2482c865fd8c64b73a29100bb | GET /etiquetas, aportación Juan H24-06.2; no atribuirla exclusivamente a Héctor. |
+
+Trazabilidad: RF-04.06, RNF-04.01/03/07, MD-03/04, PU-24/25/26/32/40/48/65, PI-08/10/22/23 y PA-15/23. Consultar [requerimientos v0.5](../02_requerimientos/06_Requerimientos_e_Historias_de_Usuario.md), [modelo v0.5](../03_diseno/modelo_de_datos_de_evidencia_y_cadena_de_custodia_v0.5.md), [plan v0.5](../05_pruebas/plan_de_pruebas_v0.5.md) y [OpenAPI objetivo v1.4.0](openapi_eq04_v1.4.0.json). No equiparar IDs de plan y ejecuciones pytest.
+
+### Diseño defendible
+
+- Autorización humana compartida y rechazo delegado. Caso/asignación se comprueban antes de bloquear evidencias ordenadas por ID; se revalidan estado y permisos. La fila de relación se bloquea al darla de baja. La protección depende de la misma sesión/transacción y servicios compartidos, no de un mutex de Python.
+- El índice SQL parcial uk_rel_activa usa LEAST/GREATEST y tipo_relacion: conserva dirección original, impide duplicado activo inverso del mismo tipo, permite tipos distintos y realta tras baja. Autorrelación y pertenencia a otro caso son rechazadas. No sustituye autorización ni estado.
+- _mutacion confirma o revierte relación/etiqueta, custodia y bitácora. Solo conflictos conocidos de unicidad se traducen a 409. Las altas preparan la respuesta antes del commit; no garantiza entrega HTTP ni reversión tras commit. Las bajas de relación registran ambos extremos; las etiquetas solo la evidencia asociada. No incrementan version de evidencia por sí mismas.
+- H24-05: baja histórica de arista activa con extremos del mismo caso, incluso inactivos, bajo autorización y motivo; creación exige ambos activos. Grafo excluye aristas históricas y conserva nodos activos aislados. Una sentencia SQL para nodos/aristas comparte snapshot, no garantiza snapshot de autorización previa.
+- Grafo React normaliza IDs y etiquetas, descarta duplicados/huérfanas, ordena por grado y recorrido en anchura, distribuye nodos y separa carriles por par no dirigido con flechas dirigidas; expande viewBox. No garantiza ausencia de cruces/solapamientos ni legibilidad de grafos densos. El click y Enter/Espacio invocan onAbrir; falta acreditar integración visual.
+- H24-06.2: catálogo admin global; demás usuarios compatibles con asignaciones activas ven etiquetas de evidencias activas de casos autorizados; respuesta solo ID/nombre/color. No garantiza ausencia de inferencia por colisión global.
+
+### Autoauditoría final
+
+| ID | Estado al corte |
+| --- | --- |
+| AT24-01 | Seguridad compartida y rechazo delegado presentes; pruebas de aislamiento reportadas, autenticación institucional real no acreditada en esta revisión. |
+| AT24-02 | Bloqueos de autorización/evidencias implementados; ocho variantes PG de concurrencia reportadas satisfactorias para T24. No generalizar a otros routers. |
+| AT24-03 | Consulta única del grafo presente; no certifica consistencia de autorización concurrente. |
+| AT24-04 | Pendiente H24-06 integral: carrera SELECT/INSERT de etiqueta global nueva entre evidencias distintas. |
+| AT24-05 | Respuesta de altas construida dentro de _mutacion; regresión de construcción de respuesta presente; no garantizar transporte ni otras operaciones. |
+| AT24-06 | Geometría y siete pruebas presentes; aceptación navegador y legibilidad densa pendientes. |
+| AT24-07 | H24-05 sincronizado con v1.3.1 y conservado en objetivo v1.4.0; detalle histórico humano depende de otros componentes. |
+| AT24-08 | Fixtures compartidos y suite PG reportada; SHA exacto del entorno probado pendiente. |
+
+### H24-06 integral: propuesta no aprobada
+
+El código actual consulta nombre normalizado y crea si falta. Dos transacciones sobre evidencias distintas pueden observar ausencia y competir por UNIQUE(nombre); una recibe 409 y revierte su asociación. No es corrupción de catálogo, pero puede impedir una asociación válida hasta reintento. Se propone INSERT ... ON CONFLICT (nombre) DO NOTHING y recuperar la fila en la misma transacción, sin sobrescribir color inicial; conservar PK compuesta y 409 para asociación duplicada. Probar dos evidencias distintas (ambas 201, un catálogo, dos asociaciones), misma evidencia (201/409), rollback y color divergente. Antes de implementar, resolver expresamente riesgo residual de inferencia entre casos por nombre conocido, ID o color. No se modifica la política ni se introducen pruebas positivas de un acuerdo no cerrado.
+
+### Evidencia y demostración
+
+Juan reportó para su copia integrada (central 0e37578 + ZIP E4 07/12 23:09 y ajustes, SHA E4 exacto no acreditado): T24 PG 38/38; SQLite 30 aprobadas y ocho omitidas; geometría Node 7/7. Suite E4 PG 162 aprobadas/1 fallida; SQLite 150/1/12 omitidas; backend completo 207/1/24 omitidas. Suites superpuestas. Contrato probado v1.3.1: ausencia de referencia_plantilla en GET /tipos-entidad; las comprobaciones posteriores de esa función no se ejecutan. No atribuir a v1.4.0 ni al HEAD actual. Esbuild reportado, no prueba Vite/Playwright.
+
+Demostración propuesta, no ejecutada: caso ficticio abierto con usuario autorizado; crear PERSONA, CORREO y DOMINIO y un nodo aislado; vincular dos pares, verificar rechazo inverso duplicado, asignar y retirar etiqueta, abrir nodo del grafo, consultar custodia de ambos extremos, dar de baja relación con motivo y comprobar grafo activo. Mostrar lectura INVESTIGADOR contextual sin escritura si ambiente permite. Usar datos ficticios, BD/almacén desechables y JWT institucional si disponible; no habilitar delegación. Comandos previstos desde backend: `pytest tests/capturista/test_relaciones.py -v` con configuración PG aislada según fixture; desde frontend: `node --test tests/geometriaGrafo.test.mjs`. Confirmar variables, dependencias y baseline antes de ejecutar; no borrar volúmenes compartidos.
+
+**Límite:** revisión estática de router, grafo, pruebas y catálogo de etiquetas; resultados históricos de Juan no reproducidos ni ZIP reabierto en esta revisión. No se modificó código, SQL, pruebas, OpenAPI, main ni central. No se ejecutó pytest, Node, PostgreSQL o navegador. La propuesta de dejar H24-06 como trabajo futuro requiere revisión conjunta; no implica renuncia al RF-04.06.
