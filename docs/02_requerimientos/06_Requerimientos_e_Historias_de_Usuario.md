@@ -1,11 +1,14 @@
 # Requerimientos Detallados e Historias de Usuario
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T08).** Se conservan los ocho RF, siete RNF y criterios de aceptación. Ocho RF con escenarios seleccionados comprobados. El listado actual devuelve resúmenes; incluir_contenido se mantiene únicamente como antecedente de trabajo futuro. A23 (excluir metadatos internos de búsqueda) pendiente. E5 versionado comprobado en demo, no homologación externa. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](../05_pruebas/04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **Proyecto:** Plataforma de Inteligencia UDINT – UPSLP  
 **Equipo:** Equipo 4 – Módulo Capturista: casos asignados y evidencia  
 **Responsable:** Héctor Josué Gómez Salazar  
 **Actividad del cronograma:** Tarea 8  
 **Versión:** 0.5 — 8 de diciembre de 2026
-**Estado:** propuesta de cierre documental para revisión del equipo; requisitos de diseño y aceptación, no certificación de implementación ni de integración central.
+**Estado:** entrega final documental; requisitos de diseño y aceptación, no certificación de implementación ni de integración central.
 
 ---
 
@@ -24,7 +27,7 @@ El Módulo Capturista es la fuente estructurada y trazable de evidencia OSINT de
 
 **Reglas transversales:** ADMINISTRADOR, CAPTURISTA y CONSULTOR son los roles generales; INVESTIGADOR es contextual y SERVICIO no es un rol general. Una asignación contextual no eleva el rol general. Solo ABIERTO y EN INVESTIGACION admiten escrituras; EN PAUSA y CERRADO son de solo lectura incluso para administradores. Consultas sensibles autorizadas pueden generar auditoría o custodia sin mutar la evidencia. No hay borrado físico. Una API Key sola no identifica a un usuario ni habilita operaciones adicionales. El backend decide los permisos; ocultar botones en el frontend no sustituye esa validación.
 
-**Criterio documental:** acordado = compromiso comunicado; candidato = implementación en revisión; verificado estáticamente no equivale a probado en ejecución; reportado = resultado informado por otro integrante; condicionado/propuesto = pendiente de confirmación o dependencia. Los siguientes requisitos son objetivos de aceptación, no una certificación del código actual. La delimitación fue aprobada por los cuatro integrantes. Según la comunicación de Juanfra sobre E1, la entrega central se limita a documentación en `docs/Equipo04/`; el código candidato permanece en el [repositorio exclusivo E4](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/consolidacion-equipo4). No se acredita una aprobación docente de reducción de requisitos ni una fusión del código E4 en main central. E3 y E5 se mantienen completos en alcance; E5 tiene implementación parcial. Los CA de delegación positiva se conservan como trabajo futuro, no como condiciones de entrega actual.
+**Criterio documental:** acordado = compromiso comunicado; candidato = implementación en revisión; verificado estáticamente no equivale a probado en ejecución; reportado = resultado informado por otro integrante; condicionado/propuesto = pendiente de confirmación o dependencia. Los siguientes requisitos son objetivos de aceptación, no una certificación del código actual. La delimitación fue aprobada por los cuatro integrantes. Según la comunicación de Juanfra sobre E1, la entrega central se limita a documentación en `docs/Equipo04/`; el código candidato permanece en el [repositorio exclusivo E4](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/demo-equipo4). No se acredita una aprobación docente de reducción de requisitos ni una fusión del código E4 en main central. E3 y E5 se mantienen completos en alcance; E5 tiene implementación parcial. Los CA de delegación positiva se conservan como trabajo futuro, no como condiciones de entrega actual.
 
 ---
 
