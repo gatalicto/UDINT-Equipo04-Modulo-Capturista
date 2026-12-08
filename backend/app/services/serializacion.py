@@ -4,8 +4,8 @@ from typing import Optional
 
 from app.models_evidencias import Evidencia, RelacionEvidencia
 from app.services.plantillas import (
+    clasificar_metadatos_plantilla,
     definicion_plantilla_objeto,
-    extraer_referencia_plantilla,
 )
 
 
@@ -53,12 +53,14 @@ def relacion_a_dict(r: RelacionEvidencia, id_evidencia: int) -> dict:
 
 
 def _referencia_plantilla_evidencia(e: Evidencia) -> dict:
-    """EQUIPO_5 {origen,id,version} | CATALOGO_LOCAL {origen} | SIN_REFERENCIA (histórica)."""
-    meta = extraer_referencia_plantilla(e.atributos)
-    if meta and meta.get("origen") == "CATALOGO_LOCAL":
+    """Devuelve la referencia de plantilla sin enmascarar metadatos dañados."""
+    estado, meta = clasificar_metadatos_plantilla(e.atributos)
+    if estado == "CATALOGO_LOCAL":
         return {"origen": "CATALOGO_LOCAL"}
-    if meta and meta.get("origen") == "EQUIPO_5":
-        return {k: meta.get(k) for k in ("origen", "id", "version")}
+    if estado == "EQUIPO_5" and meta is not None:
+        return {"origen": "EQUIPO_5", "id": meta["id"], "version": meta["version"]}
+    if estado == "INVALIDA":
+        return {"origen": "REFERENCIA_INVALIDA"}
     return {"origen": "SIN_REFERENCIA"}
 
 

@@ -1,3 +1,4 @@
+import ipaddress
 import re
 import unicodedata
 from datetime import date
@@ -44,23 +45,46 @@ def _valores_opciones(opciones: list) -> list[str]:
     return valores
 
 
-def validar_valor(campo: dict, valor) -> None:
-    import ipaddress
+def _validar_referencia_entidad(nombre: str, tipo: str, valor) -> None:
+    """Valida campos de tipo 'vinculo' o 'evidencia' como referencias válidas (nunca texto libre)."""
+    if isinstance(valor, int) and not isinstance(valor, bool) and valor > 0:
+        return
+    if isinstance(valor, dict):
+        ref_id = valor.get("id_evidencia") if "id_evidencia" in valor else valor.get("id")
+        if isinstance(ref_id, int) and not isinstance(ref_id, bool) and ref_id > 0:
+            return
+    raise HTTPException(
+        422,
+        f"'{nombre}': referencia de tipo '{tipo}' inválida (se requiere identificador positivo)",
+    )
 
+
+def validar_valor(campo: dict, valor) -> None:
     nombre, tipo = campo["nombre"], campo.get("tipo", "texto")
+
+    if tipo == "desconocido":
+        origen = campo.get("tipo_origen_e5", "desconocido")
+        raise HTTPException(422, f"'{nombre}': tipo de dato '{origen}' no soportado")
+
+    if tipo in ("vinculo", "evidencia"):
+        _validar_referencia_entidad(nombre, tipo, valor)
+        return
+
     if tipo in ("texto", "texto_largo") and not isinstance(valor, str):
         raise HTTPException(422, f"'{nombre}' debe ser texto")
     if tipo == "correo" and not (isinstance(valor, str) and _EMAIL.match(valor)):
         raise HTTPException(422, f"'{nombre}': correo electrónico no válido")
     if tipo == "dominio" and not (isinstance(valor, str) and _DOMINIO.match(valor)):
         raise HTTPException(422, f"'{nombre}': dominio no válido")
-    if tipo == "telefono" and not (
-        isinstance(valor, str) and _TEL.match(valor.replace(" ", ""))
-    ):
-        raise HTTPException(
-            422, f"'{nombre}': teléfono no válido (formato +521234567890)"
-        )
+    if tipo == "telefono":
+        compacto = re.sub(r"[\s()-]", "", valor) if isinstance(valor, str) else ""
+        if not (isinstance(valor, str) and _TEL.match(compacto)):
+            raise HTTPException(
+                422, f"'{nombre}': teléfono no válido (formato +521234567890)"
+            )
     if tipo == "ip":
+        if not isinstance(valor, str):
+            raise HTTPException(422, f"'{nombre}': IP no válida")
         try:
             ipaddress.ip_address(valor)
         except ValueError:
@@ -84,7 +108,15 @@ def validar_valor(campo: dict, valor) -> None:
             raise HTTPException(422, f"'{nombre}': fecha no válida (AAAA-MM-DD)") from None
     if tipo in ("seleccion", "seleccion_multiple") and campo.get("opciones"):
         permitidos = _valores_opciones(campo["opciones"])
-        if str(valor) not in permitidos:
+        if not isinstance(valor, str) or valor not in permitidos:
             raise HTTPException(
                 422, f"'{nombre}' debe ser uno de: {', '.join(permitidos)}"
             )
+
+    patron = campo.get("validacion")
+    if isinstance(patron, str) and patron.strip() and isinstance(valor, str):
+        try:
+            if not re.search(patron, valor):
+                raise HTTPException(422, f"'{nombre}': no cumple el formato esperado")
+        except re.error:
+            pass
