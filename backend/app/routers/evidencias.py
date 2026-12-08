@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_jwt import requerir_api_key
 from app.database import get_db
+from app.models import Caso
 from app.models_evidencias import (
     ArchivoEvidencia,
     Etiqueta,
@@ -144,11 +145,27 @@ def _tipo(db: Session, id_tipo: Optional[int], clave: Optional[str]) -> TipoEnti
     return tipo
 
 
+def _contexto_institucional(db: Session, id_caso: int, id_capturista: int) -> dict:
+    """Valores que el sistema conoce de los campos institucionales de E5."""
+    caso = db.get(Caso, id_caso)
+    return {
+        "id_caso": id_caso,
+        "id_capturista": id_capturista,
+        "numero_caso": caso.numero_caso if caso else None,
+    }
+
+
+def _coincide_contexto(contexto: Optional[dict], nombre: str, valor) -> bool:
+    esperado = (contexto or {}).get(nombre.lower())
+    return esperado is not None and str(valor).strip() == str(esperado)
+
+
 def _valor_principal(
     tipo: TipoEntidad,
     atributos: dict,
     campos_definicion: Optional[list[dict]] = None,
     conservar: Optional[dict] = None,
+    contexto: Optional[dict] = None,
 ) -> tuple[dict, str]:
     """Valida contra la definición de plantilla (E5 o catálogo local) y calcula valor_principal."""
     atributos_usuario = sanitizar_atributos_cliente(atributos)
@@ -160,11 +177,18 @@ def _valor_principal(
     # Campos institucionales (id_caso, numero_caso, id_capturista...): los aporta el sistema,
     # no se piden, no se validan como dinámicos ni se guardan en atributos.
     institucionales = {c["nombre"] for c in lista_campos if es_campo_institucional(c)}
-    enviados = sorted(
-        k
-        for k in atributos_usuario
+    # Si el cliente los manda con el valor que el sistema ya conoce (contexto del expediente),
+    # se aceptan y se descartan sin guardarlos; si difieren, 422 (no se suplanta al sistema).
+    enviados = []
+    for k in [
+        k for k in atributos_usuario
         if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES
-    )
+    ]:
+        if _coincide_contexto(contexto, k, atributos_usuario[k]):
+            atributos_usuario.pop(k)
+        else:
+            enviados.append(k)
+    enviados.sort()
     if enviados:
         raise HTTPException(
             422,
@@ -217,7 +241,11 @@ def _valor_principal(
 
 
 def _atributos_edicion(
-    tipo: TipoEntidad, actuales: Optional[dict], nuevos: dict, campos_def: list[dict]
+    tipo: TipoEntidad,
+    actuales: Optional[dict],
+    nuevos: dict,
+    campos_def: list[dict],
+    contexto: Optional[dict] = None,
 ) -> tuple[dict, str]:
     """Fusiona atributos del PUT sin perder ni reescribir datos históricos."""
     actuales = sanitizar_atributos_cliente(actuales)
@@ -227,7 +255,9 @@ def _atributos_edicion(
     huerfanos = {k: v for k, v in actuales.items() if k not in campos}
     conservar: dict = {}
     for k in [k for k in nuevos if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES]:
-        if k not in actuales or actuales[k] != nuevos[k]:
+        if not (k in actuales and actuales[k] == nuevos[k]) and not _coincide_contexto(
+            contexto, k, nuevos[k]
+        ):
             raise HTTPException(422, f"El campo '{k}' es institucional y lo asigna el sistema")
         nuevos.pop(k)  # sin cambios: se conserva el valor histórico como atributo huérfano
     for k, v in nuevos.items():
@@ -301,6 +331,7 @@ def registrar_evidencia(
         tipo,
         payload.atributos,
         campos_definicion=plantilla["campos"],
+        contexto=_contexto_institucional(db, id_caso, usuario.id_usuario),
     )
     atributos_finales = inyectar_metadatos_plantilla(atributos_validados, plantilla)
     try:
@@ -516,6 +547,9 @@ def modificar_evidencia(
             evidencia.atributos,
             payload.atributos,
             plantilla["campos"],
+            contexto=_contexto_institucional(
+                db, evidencia.id_caso, evidencia.id_capturista
+            ),
         )
         atributos_finales = inyectar_metadatos_plantilla(
             atributos_validados,
