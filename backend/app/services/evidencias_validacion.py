@@ -1,122 +1,147 @@
+"""Validación y limpieza de los datos de evidencia por tipo de entidad.
+
+Cada tipo de entidad define sus campos (ver cap_tipos_entidad.atributos). Esta
+capa aplica esas definiciones en el backend, sin confiar en la interfaz.
+"""
+
 import ipaddress
 import re
-import unicodedata
 from datetime import date
-from typing import Optional
+from urllib.parse import urlparse
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
+_ETIQUETAS_HTML = re.compile(r"<[^>]*>")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_CORREO = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,63}$")
+_TELEFONO = re.compile(r"^\+?[0-9][0-9 ()\-]{6,19}$")
+_DOMINIO = re.compile(
+    r"^(?=.{4,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*"
+    r"\.[a-z]{2,63}$"
+)
+_RELACION = re.compile(r"^[A-Z][A-Z_]{2,49}$")
+
+LIMITE_TEXTO = 500
+LIMITE_TEXTO_LARGO = 5000
 
 
-def limpiar_texto(valor: Optional[str], maximo: int) -> Optional[str]:
-    """Quita caracteres de control y espacios sobrantes."""
+def limpiar_texto(valor: str | None, limite: int = LIMITE_TEXTO) -> str | None:
+    """Quita etiquetas HTML y caracteres de control (defensa contra XSS)."""
     if valor is None:
         return None
-    return _CONTROL.sub("", valor).strip()[:maximo]
+    limpio = _CONTROL.sub("", _ETIQUETAS_HTML.sub("", str(valor))).strip()
+    if len(limpio) > limite:
+        raise HTTPException(
+            422,
+            f"El texto excede {limite} caracteres",
+        )
+    return limpio
+
+
+def _invalido(etiqueta: str, motivo: str) -> HTTPException:
+    return HTTPException(422, f"{etiqueta}: {motivo}")
+
+
+def _validar_valor(campo: dict, valor):
+    tipo = campo.get("tipo", "texto")
+    etiqueta = campo.get("etiqueta", campo["nombre"])
+
+    if tipo == "booleano":
+        if isinstance(valor, bool):
+            return valor
+        if str(valor).lower() in {"true", "1", "si", "sí"}:
+            return True
+        if str(valor).lower() in {"false", "0", "no"}:
+            return False
+        raise _invalido(etiqueta, "debe ser sí o no")
+
+    if tipo == "numero":
+        try:
+            numero = float(valor)
+        except (TypeError, ValueError) as exc:
+            raise _invalido(etiqueta, "debe ser numérico") from exc
+        return int(numero) if numero.is_integer() else numero
+
+    texto = limpiar_texto(
+        str(valor), LIMITE_TEXTO_LARGO if tipo == "texto_largo" else LIMITE_TEXTO
+    )
+    if tipo == "correo":
+        texto = texto.lower()
+        if not _CORREO.match(texto):
+            raise _invalido(etiqueta, "correo electrónico no válido")
+    elif tipo == "telefono":
+        if not _TELEFONO.match(texto):
+            raise _invalido(
+                etiqueta, "use formato internacional, p. ej. +52 444 123 4567"
+            )
+    elif tipo == "dominio":
+        texto = texto.lower().rstrip(".")
+        if not _DOMINIO.match(texto):
+            raise _invalido(etiqueta, "dominio no válido")
+    elif tipo == "ip":
+        try:
+            texto = str(ipaddress.ip_address(texto))
+        except ValueError as exc:
+            raise _invalido(etiqueta, "dirección IP no válida") from exc
+    elif tipo == "url":
+        partes = urlparse(texto)
+        if partes.scheme not in {"http", "https"} or not partes.netloc:
+            raise _invalido(etiqueta, "debe ser una URL http(s) válida")
+    elif tipo == "fecha":
+        try:
+            texto = date.fromisoformat(texto[:10]).isoformat()
+        except ValueError as exc:
+            raise _invalido(etiqueta, "use el formato AAAA-MM-DD") from exc
+    elif tipo == "seleccion":
+        opciones = campo.get("opciones") or []
+        if texto not in opciones:
+            raise _invalido(etiqueta, f"debe ser una de: {', '.join(opciones)}")
+    return texto
+
+
+def validar_atributos(definicion: list[dict], atributos: dict) -> tuple[dict, str]:
+    """Valida los atributos contra la definición del tipo.
+
+    Devuelve los atributos limpios y el valor principal (el campo marcado como
+    ``principal``), que se usa para mostrar y buscar la evidencia.
+    """
+    if not isinstance(atributos, dict):
+        raise HTTPException(422, "atributos debe ser un objeto")
+    nombres = {c["nombre"] for c in definicion}
+    sobrantes = set(atributos) - nombres
+    if sobrantes:
+        raise HTTPException(
+            422,
+            f"Campos no definidos para este tipo: {', '.join(sorted(sobrantes))}",
+        )
+
+    limpios: dict = {}
+    principal = None
+    for campo in definicion:
+        valor = atributos.get(campo["nombre"])
+        vacio = valor is None or (isinstance(valor, str) and not valor.strip())
+        if vacio:
+            if campo.get("requerido"):
+                raise _invalido(
+                    campo.get("etiqueta", campo["nombre"]), "es obligatorio"
+                )
+            continue
+        limpios[campo["nombre"]] = _validar_valor(campo, valor)
+        if campo.get("principal"):
+            principal = str(limpios[campo["nombre"]])
+
+    if principal is None:
+        principal = next((str(v) for v in limpios.values()), "")
+    if not principal:
+        raise HTTPException(422, "La evidencia no tiene datos")
+    return limpios, principal[:500]
 
 
 def validar_tipo_relacion(valor: str) -> str:
-    """Normaliza a MAYUSCULAS_CON_GUION_BAJO (p. ej. 'pertenece a')."""
-    sin_acentos = unicodedata.normalize("NFKD", valor or "")
-    sin_acentos = sin_acentos.encode("ascii", "ignore").decode()
-    tipo = re.sub(r"[\s\-]+", "_", sin_acentos.strip()).upper()
-    if not re.fullmatch(r"[A-Z0-9_]{3,50}", tipo):
-        raise HTTPException(422, "tipo_relacion no válido")
-    return tipo
-
-
-# Reglas por tipo de campo del catálogo (cap_tipos_entidad.atributos y E5 normalizado)
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_DOMINIO = re.compile(r"^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$", re.I)
-_TEL = re.compile(r"^\+?[0-9]{7,15}$")
-
-
-def _valores_opciones(opciones: list) -> list[str]:
-    """Soporta opciones como lista de strings o lista de objetos {valor, etiqueta}."""
-    valores: list[str] = []
-    for op in opciones:
-        if isinstance(op, dict):
-            val = op.get("valor") if op.get("valor") is not None else op.get("value")
-            if val is not None:
-                valores.append(str(val))
-        else:
-            valores.append(str(op))
-    return valores
-
-
-def _validar_referencia_entidad(nombre: str, tipo: str, valor) -> None:
-    """Valida campos de tipo 'vinculo' o 'evidencia' como referencias válidas (nunca texto libre)."""
-    if isinstance(valor, int) and not isinstance(valor, bool) and valor > 0:
-        return
-    if isinstance(valor, dict):
-        ref_id = valor.get("id_evidencia") if "id_evidencia" in valor else valor.get("id")
-        if isinstance(ref_id, int) and not isinstance(ref_id, bool) and ref_id > 0:
-            return
-    raise HTTPException(
-        422,
-        f"'{nombre}': referencia de tipo '{tipo}' inválida (se requiere identificador positivo)",
-    )
-
-
-def validar_valor(campo: dict, valor) -> None:
-    nombre, tipo = campo["nombre"], campo.get("tipo", "texto")
-
-    if tipo == "desconocido":
-        origen = campo.get("tipo_origen_e5", "desconocido")
-        raise HTTPException(422, f"'{nombre}': tipo de dato '{origen}' no soportado")
-
-    if tipo in ("vinculo", "evidencia"):
-        _validar_referencia_entidad(nombre, tipo, valor)
-        return
-
-    if tipo in ("texto", "texto_largo") and not isinstance(valor, str):
-        raise HTTPException(422, f"'{nombre}' debe ser texto")
-    if tipo == "correo" and not (isinstance(valor, str) and _EMAIL.match(valor)):
-        raise HTTPException(422, f"'{nombre}': correo electrónico no válido")
-    if tipo == "dominio" and not (isinstance(valor, str) and _DOMINIO.match(valor)):
-        raise HTTPException(422, f"'{nombre}': dominio no válido")
-    if tipo == "telefono":
-        compacto = re.sub(r"[\s()-]", "", valor) if isinstance(valor, str) else ""
-        if not (isinstance(valor, str) and _TEL.match(compacto)):
-            raise HTTPException(
-                422, f"'{nombre}': teléfono no válido (formato +521234567890)"
-            )
-    if tipo == "ip":
-        if not isinstance(valor, str):
-            raise HTTPException(422, f"'{nombre}': IP no válida")
-        try:
-            ipaddress.ip_address(valor)
-        except ValueError:
-            raise HTTPException(422, f"'{nombre}': IP no válida") from None
-    if tipo == "url" and not (
-        isinstance(valor, str) and re.match(r"^https?://\S+$", valor)
-    ):
-        raise HTTPException(422, f"'{nombre}': URL no válida")
-    if tipo == "numero" and (
-        isinstance(valor, bool) or not isinstance(valor, (int, float))
-    ):
-        raise HTTPException(422, f"'{nombre}' debe ser numérico")
-    if tipo == "booleano" and not isinstance(valor, bool):
-        raise HTTPException(422, f"'{nombre}' debe ser verdadero o falso")
-    if tipo == "fecha":
-        if not isinstance(valor, str):
-            raise HTTPException(422, f"'{nombre}': fecha no válida (AAAA-MM-DD)")
-        try:
-            date.fromisoformat(valor[:10])
-        except ValueError:
-            raise HTTPException(422, f"'{nombre}': fecha no válida (AAAA-MM-DD)") from None
-    if tipo in ("seleccion", "seleccion_multiple") and campo.get("opciones"):
-        permitidos = _valores_opciones(campo["opciones"])
-        if not isinstance(valor, str) or valor not in permitidos:
-            raise HTTPException(
-                422, f"'{nombre}' debe ser uno de: {', '.join(permitidos)}"
-            )
-
-    patron = campo.get("validacion")
-    if isinstance(patron, str) and patron.strip() and isinstance(valor, str):
-        try:
-            if not re.search(patron, valor):
-                raise HTTPException(422, f"'{nombre}': no cumple el formato esperado")
-        except re.error:
-            pass
+    texto = (limpiar_texto(valor, 50) or "").upper().replace(" ", "_")
+    if not _RELACION.match(texto):
+        raise HTTPException(
+            422,
+            "tipo_relacion: use mayúsculas y guiones bajos, p. ej. USA_CORREO",
+        )
+    return texto
