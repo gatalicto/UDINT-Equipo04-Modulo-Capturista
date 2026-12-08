@@ -1,7 +1,10 @@
 # UDINT — Equipo 4 | Módulo Capturista de Evidencias
 
+
+> **Rama definitiva de entrega:** [demo-equipo4](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/demo-equipo4). Esta es la rama que debe consultar el evaluador para el código ejecutable, documentación final y [historial de aportaciones](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/commits/demo-equipo4/). Las demás ramas son antecedentes de desarrollo; no equivalen a esta entrega. No se afirma fusión final al repositorio central ni creación de etiqueta v1.0.
+
 **Universidad Politécnica de San Luis Potosí · Ingeniería de Software II**  
-**Entrega final:** 8 de diciembre de 2026 · **Rama de demostración:** `demo-equipo4`  
+**Entrega final:** 8 de diciembre de 2026 · **Rama definitiva de entrega del Equipo 4:** `demo-equipo4`  
 **Código funcional de referencia:** [22aa690](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/22aa690b55b014159026973d89181cd463de03f3) · **Contrato:** OpenAPI 1.5.0.
 
 ## Objetivo
@@ -29,6 +32,8 @@ ADMINISTRADOR tiene alcance global; CAPTURISTA requiere asignación activa, con 
 
 | Documento | Enlace |
 |---|---|
+| T02 — Minuta de dudas | [Minuta v0.5](docs/07_gestion/Minuta_de_dudas_y_decisiones_T02_v0.5.md) |
+| T24 — Relaciones y etiquetas | [Notas y cierre RF-04.06](docs/04_integracion/NOTAS_TAREA24_RF0406.md) |
 | Alcance v0.6 | [Alcance y delimitación](docs/01_alcance/01_Alcance_y_Delimitacion_v0.6.md) |
 | Requerimientos e historias | [Requerimientos](docs/02_requerimientos/06_Requerimientos_e_Historias_de_Usuario.md) |
 | Catálogo v0.5 | [Tipos de entidad](docs/02_requerimientos/catalogo_de_tipos_de_entidades_v0.5.md) |
@@ -46,6 +51,19 @@ Los manuales definitivos están disponibles en el repositorio y se entregan tamb
 
 ## Ejecución y demostración
 
+### Requisitos y preparación de una copia nueva
+
+Git, Docker con Compose v2 y acceso al repositorio. Clonar explícitamente la rama definitiva:
+
+```bash
+git clone --branch demo-equipo4 --single-branch https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista.git
+cd UDINT-Equipo04-Modulo-Capturista
+```
+
+Configurar `.env` local con `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB=udint_demo` y `JWT_SECRET` propios; no usar credenciales de producción. `PLANTILLAS_URL=http://127.0.0.1:8000/api/v1/plantillas` activa la compatibilidad E5. En Codespaces ajustar `UDINT_FRONTEND_URL` y `UDINT_FRONTEND_HOST` a la URL HTTPS y host del puerto 5173 cuando corresponda. Las migraciones montadas en Compose se aplican al crear el volumen PostgreSQL vacío; consultar el manual técnico para preparar usuarios ficticios con contraseña válida y la inicialización E5 explícita. La copia recién clonada no contiene los registros privados ni la sesión de la demostración existente.
+
+### Arranque del entorno ya preparado
+
 Usar Docker Compose con un archivo .env local no versionado, credenciales propias de prueba y JWT_SECRET aleatorio. Mantener JWT real y delegación deshabilitada. En el ambiente existente no modificar credenciales de PostgreSQL ni reinicializar sus datos.
 
 ```bash
@@ -55,7 +73,7 @@ curl -fsS http://127.0.0.1:8000/health
 curl -fsS http://127.0.0.1:5173/health
 ```
 
-Abrir el frontend en localhost:5173 o mediante el puerto privado del Codespace y acceder a /evidencias después de iniciar sesión. La configuración E5 versionada requiere inicialización explícita en PostgreSQL y la URL indicada en su [documentación](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md). No ejecutar nuevamente la inicialización sobre datos existentes sin revisar sus condiciones.
+Abrir el frontend en localhost:5173 o mediante el puerto privado del Codespace y acceder a /evidencias después de iniciar sesión. La configuración E5 versionada requiere inicialización explícita en PostgreSQL y la URL indicada en su [documentación](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md). No ejecutar nuevamente la inicialización sobre datos existentes sin revisar sus condiciones. PostgreSQL persiste en el volumen `pgdata` y adjuntos en `data/evidencias/`. Para reanudar, abrir el mismo Codespace y ejecutar los comandos anteriores; no eliminar el Codespace ni el volumen.
 
 ## Resultados
 
