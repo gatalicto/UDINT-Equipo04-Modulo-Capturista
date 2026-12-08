@@ -184,32 +184,101 @@ def _migraciones_en_orden() -> list[Path]:
     ]
 
 
+# Tiempos máximos para que una prueba con bloqueos nunca se quede colgada
+LOCK_TIMEOUT = os.getenv("EQ04_TEST_LOCK_TIMEOUT", "5s")
+STATEMENT_TIMEOUT = os.getenv("EQ04_TEST_STATEMENT_TIMEOUT", "30s")
+
+
+def _motor_con_limites(url):
+    motor = create_engine(url)
+
+    @event.listens_for(motor, "connect")
+    def _limites(con, _):
+        with con.cursor() as cur:
+            cur.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+            cur.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT}'")
+        con.commit()
+
+    return motor
+
+
+def _crear_bd(nombre: str):
+    """Crea la base ``nombre``, aplica las migraciones y devuelve su motor."""
+    from sqlalchemy.engine import make_url
+
+    admin = create_engine(URL_POSTGRES, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as con:
+            con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)'))
+            con.execute(text(f'CREATE DATABASE "{nombre}"'))
+    finally:
+        admin.dispose()
+    motor = _motor_con_limites(make_url(URL_POSTGRES).set(database=nombre))
+    try:
+        crudo = motor.raw_connection()
+        try:
+            with crudo.cursor() as cur:
+                for archivo in _migraciones_en_orden():
+                    cur.execute(archivo.read_text(encoding="utf-8"))
+            crudo.commit()
+        finally:
+            crudo.close()
+    except Exception:
+        _borrar_bd(motor, nombre)
+        raise
+    return motor
+
+
+def _borrar_bd(motor, nombre: str) -> None:
+    motor.dispose()
+    admin = create_engine(URL_POSTGRES, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as con:
+            con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)'))
+    finally:
+        admin.dispose()
+
+
 @pytest.fixture(scope="session")
 def motor_postgres():
+    """Base temporal compartida por la sesión de pruebas (solo PostgreSQL)."""
     if not URL_POSTGRES:
         yield None
         return
-    from sqlalchemy.engine import make_url
-
     nombre = f"udint_eq04_test_{os.getpid()}"
-    admin = create_engine(URL_POSTGRES, isolation_level="AUTOCOMMIT")
-    with admin.connect() as con:
-        con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}"'))
-        con.execute(text(f'CREATE DATABASE "{nombre}"'))
-    motor = create_engine(make_url(URL_POSTGRES).set(database=nombre))
-    crudo = motor.raw_connection()
+    motor = _crear_bd(nombre)
     try:
-        with crudo.cursor() as cur:
-            for archivo in _migraciones_en_orden():
-                cur.execute(archivo.read_text(encoding="utf-8"))
-        crudo.commit()
+        yield motor
     finally:
-        crudo.close()
-    yield motor
-    motor.dispose()
-    with admin.connect() as con:
-        con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)'))
-    admin.dispose()
+        _borrar_bd(motor, nombre)
+
+
+@pytest.fixture()
+def bd_concurrencia(request):
+    """Base PostgreSQL nueva para UNA prueba, con los datos ficticios ya
+    confirmados (commit), para abrir conexiones independientes.
+
+    Uso::
+
+        def test_algo(bd_concurrencia):
+            with Session(bd_concurrencia) as a, Session(bd_concurrencia) as b:
+                ...
+
+    Cada ``Session`` usa su propia conexión, con lock_timeout y
+    statement_timeout (EQ04_TEST_LOCK_TIMEOUT / EQ04_TEST_STATEMENT_TIMEOUT).
+    La base se borra al terminar, aunque la prueba falle.
+    """
+    if not URL_POSTGRES:
+        pytest.skip("Requiere EQ04_TEST_POSTGRES_URL (PostgreSQL aislado)")
+    nombre = f"udint_eq04_conc_{os.getpid()}_{abs(hash(request.node.nodeid)) % 10**8}"
+    motor = _crear_bd(nombre)
+    try:
+        Sesion = sessionmaker(bind=motor, autoflush=False)
+        with Sesion() as db:
+            _sembrar(db, postgres=True)
+        yield motor
+    finally:
+        _borrar_bd(motor, nombre)
 
 
 # ---------------------------------------------------------------------------
@@ -287,16 +356,28 @@ def cliente(sesion_bd, monkeypatch):
         app.dependency_overrides[get_db] = anterior
 
 
+# Pasar referencia_plantilla=OMITIR quita el campo (pruebas negativas)
+OMITIR = object()
+REFERENCIA_LOCAL = {"origen": "CATALOGO_LOCAL"}
+
+
 def datos_evidencia(clave="CORREO", atributos=None, **extra):
+    """Cuerpo válido para POST /casos/{id}/evidencias.
+
+    Se puede sobrescribir cualquier campo. ``referencia_plantilla`` va por
+    defecto con el catálogo local; con ``OMITIR`` se quita y con ``None``
+    se envía null.
+    """
     datos = {
         "clave_tipo": clave,
         "atributos": atributos or {"correo": "ventas@boletos-ficticios.example"},
         "fuente": "Biografía del perfil de la red social",
         "herramienta": "Holehe",
         "fecha_obtencion": "2026-11-20T10:30:00Z",
+        "referencia_plantilla": dict(REFERENCIA_LOCAL),
     }
     datos.update(extra)
-    return datos
+    return {k: v for k, v in datos.items() if v is not OMITIR}
 
 
 @pytest.fixture()

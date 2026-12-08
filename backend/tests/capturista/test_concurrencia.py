@@ -1,7 +1,8 @@
 """Concurrencia entre escrituras de evidencia y cambios del caso (solo PostgreSQL).
 
 verificar_escritura toma un bloqueo compartido (FOR SHARE) sobre el caso y la
-asignación. Estas pruebas abren dos conexiones reales para comprobar que:
+asignación. Con dos conexiones independientes (fixture ``bd_concurrencia``)
+se comprueba que:
 
 * mientras se escribe evidencia, otro módulo no puede cerrar el caso ni
   revocar la asignación (su UPDATE espera);
@@ -19,116 +20,68 @@ from sqlalchemy.orm import Session
 
 from app.services.evidencias_seguridad import UsuarioActual, verificar_escritura
 
-ID_CASO = 9001
-ID_USUARIO = 9101
-CAPTURISTA = UsuarioActual(id_usuario=ID_USUARIO, rol="CAPTURISTA")
-
-
-@pytest.fixture()
-def motor(motor_postgres):
-    if motor_postgres is None:
-        pytest.skip("Requiere EQ04_TEST_POSTGRES_URL (PostgreSQL aislado)")
-    with motor_postgres.begin() as con:
-        con.execute(
-            text("""
-                INSERT INTO usuarios (id_usuario, usuario, nombre, correo,
-                                      password_hash, id_rol, activo)
-                SELECT :u, 'concurrencia_eq04', 'Capturista Concurrencia',
-                       'concurrencia_eq04@ejemplo.invalid', 'SIN_ACCESO', id_rol, TRUE
-                FROM roles WHERE nombre = 'CAPTURISTA'
-                ON CONFLICT (id_usuario) DO NOTHING
-                """),
-            {"u": ID_USUARIO},
-        )
-        con.execute(
-            text("DELETE FROM asignaciones_caso WHERE id_caso = :c"), {"c": ID_CASO}
-        )
-        con.execute(
-            text("""
-                INSERT INTO casos (id_caso, numero_caso, titulo, descripcion,
-                                   categoria_delito, prioridad, estatus,
-                                   id_usuario_creador)
-                VALUES (:c, 'UDINT-2026-9001', 'Caso de concurrencia',
-                        'Caso ficticio', 'Fraude Informático', 'ALTA', 'ABIERTO', :u)
-                ON CONFLICT (id_caso) DO UPDATE SET estatus = 'ABIERTO'
-                """),
-            {"c": ID_CASO, "u": ID_USUARIO},
-        )
-        con.execute(
-            text("""
-                INSERT INTO asignaciones_caso (id_caso, id_usuario, rol_en_caso,
-                                               id_usuario_asigno, activo)
-                VALUES (:c, :u, 'CAPTURISTA', :u, TRUE)
-                """),
-            {"c": ID_CASO, "u": ID_USUARIO},
-        )
-    yield motor_postgres
-    # Limpieza: estas filas sí se confirmaron (las pruebas usan dos conexiones)
-    with motor_postgres.begin() as con:
-        for tabla in (
-            "asignaciones_caso",
-            "historial_estatus_caso",
-            "bitacora_auditoria",
-        ):
-            con.execute(text(f"DELETE FROM {tabla} WHERE id_caso = :c"), {"c": ID_CASO})
-        con.execute(text("DELETE FROM casos WHERE id_caso = :c"), {"c": ID_CASO})
-        con.execute(
-            text("DELETE FROM usuarios WHERE id_usuario = :u"), {"u": ID_USUARIO}
-        )
+ID_CASO = 2  # ABIERTO, usuario 2 asignado como CAPTURISTA (conftest.CASOS)
+CAPTURISTA = UsuarioActual(id_usuario=2, rol="CAPTURISTA")
+ESPERA_CORTA = "500ms"
 
 
 def _otro_modulo(motor, sql):
-    """Ejecuta un UPDATE desde otra conexión, con espera máxima de 0.5 s."""
+    """UPDATE desde otra conexión, esperando como máximo ESPERA_CORTA."""
     with motor.connect() as con:
-        con.execute(text("SET lock_timeout = '500ms'"))
-        con.execute(text(sql), {"c": ID_CASO, "u": ID_USUARIO})
+        con.execute(text(f"SET lock_timeout = '{ESPERA_CORTA}'"))
+        con.execute(text(sql), {"c": ID_CASO, "u": CAPTURISTA.id_usuario})
         con.commit()
 
 
-def test_no_se_cierra_el_caso_mientras_se_escribe(motor):
-    with Session(motor) as escritura:
+def test_no_se_cierra_el_caso_mientras_se_escribe(bd_concurrencia):
+    cerrar = "UPDATE casos SET estatus = 'CERRADO' WHERE id_caso = :c"
+    with Session(bd_concurrencia) as escritura:
         verificar_escritura(escritura, CAPTURISTA, ID_CASO)  # transacción abierta
         with pytest.raises(OperationalError, match="lock"):
-            _otro_modulo(
-                motor, "UPDATE casos SET estatus = 'CERRADO' WHERE id_caso = :c"
-            )
+            _otro_modulo(bd_concurrencia, cerrar)
         escritura.commit()  # termina la escritura y libera el bloqueo
 
-    _otro_modulo(motor, "UPDATE casos SET estatus = 'CERRADO' WHERE id_caso = :c")
-    with Session(motor) as escritura, pytest.raises(HTTPException) as error:
+    _otro_modulo(bd_concurrencia, cerrar)
+    with Session(bd_concurrencia) as escritura, pytest.raises(HTTPException) as error:
         verificar_escritura(escritura, CAPTURISTA, ID_CASO)
     assert error.value.status_code == 409
 
 
-def test_no_se_revoca_la_asignacion_mientras_se_escribe(motor):
+def test_no_se_revoca_la_asignacion_mientras_se_escribe(bd_concurrencia):
     revocar = (
         "UPDATE asignaciones_caso SET activo = FALSE "
         "WHERE id_caso = :c AND id_usuario = :u"
     )
-    with Session(motor) as escritura:
+    with Session(bd_concurrencia) as escritura:
         verificar_escritura(escritura, CAPTURISTA, ID_CASO)
         with pytest.raises(OperationalError, match="lock"):
-            _otro_modulo(motor, revocar)
+            _otro_modulo(bd_concurrencia, revocar)
         escritura.rollback()
 
-    _otro_modulo(motor, revocar)
-    with Session(motor) as escritura, pytest.raises(HTTPException) as error:
+    _otro_modulo(bd_concurrencia, revocar)
+    with Session(bd_concurrencia) as escritura, pytest.raises(HTTPException) as error:
         verificar_escritura(escritura, CAPTURISTA, ID_CASO)
     assert error.value.status_code == 403
 
 
-def test_la_escritura_espera_si_otro_modulo_esta_cambiando_el_caso(motor):
-    with motor.connect() as otro:
+def test_la_escritura_espera_si_otro_modulo_esta_cambiando_el_caso(bd_concurrencia):
+    with bd_concurrencia.connect() as otro:
         otro.execute(
             text("UPDATE casos SET estatus = 'EN PAUSA' WHERE id_caso = :c"),
             {"c": ID_CASO},
         )  # sin commit todavía
-        with Session(motor) as escritura:
-            escritura.execute(text("SET lock_timeout = '500ms'"))
+        with Session(bd_concurrencia) as escritura:
+            escritura.execute(text(f"SET lock_timeout = '{ESPERA_CORTA}'"))
             with pytest.raises(OperationalError, match="lock"):
                 verificar_escritura(escritura, CAPTURISTA, ID_CASO)
         otro.commit()
 
-    with Session(motor) as escritura, pytest.raises(HTTPException) as error:
+    with Session(bd_concurrencia) as escritura, pytest.raises(HTTPException) as error:
         verificar_escritura(escritura, CAPTURISTA, ID_CASO)
     assert error.value.status_code == 409  # ya ve el estatus nuevo
+
+
+def test_bd_concurrencia_tiene_limites_de_tiempo(bd_concurrencia):
+    with bd_concurrencia.connect() as con:
+        assert con.execute(text("SHOW lock_timeout")).scalar() == "5s"
+        assert con.execute(text("SHOW statement_timeout")).scalar() == "30s"
