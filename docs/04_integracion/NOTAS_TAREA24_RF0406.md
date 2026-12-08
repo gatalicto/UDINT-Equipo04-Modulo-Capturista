@@ -69,3 +69,12 @@ Pendientes: Juan debe homologar conftest (actualmente SQLite y app.capturista), 
   - AT24-07 (alta): OpenAPI aún dice que baja de arista con extremo inactivo es propuesta pendiente; acuerdo posterior de cuatro integrantes registrado en notas, falta sincronizar descripción contractual y documentación en revisión conjunta sin alterar rutas ni migración.
   - AT24-08 (alta): fixtures todavía apuntan a app.capturista/SQLite; no confundir pruebas preparadas con resultados. No montar ambas implementaciones ni recolectar suites duplicadas.
 No se cambió router, grafo, SQL, OpenAPI, main, central ni archivos de compañeros en este corte. Pendiente segunda pasada de autoauditoría, pruebas geométricas y ejecución real.
+
+
+## Candidato T24 v0.6 — 07/12/2026
+
+- `5ca3a5d` y `7d4964d`: extraen normalización, distribución y geometría a frontend/src/modules/capturista/lib/geometriaGrafo.mjs; el componente React importa las funciones puras. IDs positivos seguros, deduplicación por ID, texto no vacío, aristas válidas entre nodos existentes; distribución adaptativa y viewBox que incluye controles de curvas y centros de etiquetas con margen. No garantiza legibilidad en grafos densos ni ausencia de cruces. AT24-06 atendido parcialmente, pendiente de navegador/build.
+- `62ba1a1`: frontend/tests/geometriaGrafo.test.mjs, siete comprobaciones. Ejecutadas las funciones recuperadas del repositorio y los cuerpos de las pruebas en un aislado JavaScript con aserciones equivalentes simples: 7/7 satisfactorias. No se ejecutó node --test ni React. Reproducción desde frontend: node --test tests/geometriaGrafo.test.mjs.
+- `3f505a0`: AT24-03, consulta de grafo en una sentencia SQL con LEFT JOIN a subconsulta de aristas activas y destinos activos del mismo caso. Conserva nodos aislados, orden de IDs y auditoría. Snapshot único para datos del grafo, no para autorización previa. Sin cambios a contrato o SQL de migración. Pendiente de ejecución y revisión de plan SQL.
+- `876ca1e`: añade regresión para nodos aislados, exclusión de otro caso y aristas históricas. Suite backend: 27 funciones, 34 casos previstos, no ejecutados. 
+- AT24-01/02/04/05/07/08 siguen pendientes de servicios comunes, decisiones o pruebas. No borrar duplicados ni modificar OpenAPI sin sincronización acordada. Sin cambios a main, fork o central.
