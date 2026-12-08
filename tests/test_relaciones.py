@@ -3,7 +3,7 @@
 import pytest
 
 from tests.conftest import CAPTURISTA, OTRO_CAPTURISTA
-from app.models import BitacoraAuditoria, EvidenciaEtiqueta, MovimientoCustodia, RelacionEvidencia
+from app.models import BitacoraAuditoria, Etiqueta, Evidencia, EvidenciaEtiqueta, MovimientoCustodia, RelacionEvidencia
 from app.routers import relaciones
 
 BASE = "/api/v1/capturista"
@@ -249,7 +249,9 @@ def test_rollback_si_falla_custodia_etiqueta(cliente, crear, sesion_bd, monkeypa
         )
     with sesion_bd() as db:
         assert db.query(EvidenciaEtiqueta).count() == 0
+        assert db.query(Etiqueta).filter_by(nombre="prueba").count() == 0
         assert db.query(MovimientoCustodia).filter_by(accion="ETIQUETA").count() == 0
+        assert db.query(BitacoraAuditoria).filter_by(accion="ETIQUETAR_EVIDENCIA").count() == 0
 
 # Escenarios candidatos de autorización RF-04.06.
 # Reutilizan los fixtures previstos de E4. Ejecutar tras homologar imports
@@ -387,3 +389,79 @@ def test_caso_bloqueado_permite_grafo_pero_no_mutaciones(
     _comprobar_denegaciones(cliente, operaciones, headers, 409)
     assert _estado_mutaciones(sesion_bd) == antes
 
+
+
+def test_relaciones_distinto_tipo_y_direccion_en_grafo(cliente, crear):
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.8"})
+    assert relacionar(cliente, a, b, "ASOCIADO_CON").status_code == 201
+    assert relacionar(cliente, b, a, "PERTENECE_A").status_code == 201
+    respuesta = cliente.get(f"{BASE}/casos/1/grafo", headers=CAPTURISTA)
+    assert respuesta.status_code == 200, respuesta.text
+    aristas = respuesta.json()["data"]["aristas"]
+    assert {(r["origen"], r["destino"], r["tipo_relacion"]) for r in aristas} == {
+        (a, b, "ASOCIADO_CON"), (b, a, "PERTENECE_A")
+    }
+
+
+def test_auxiliares_conservan_version_y_orden_custodia(cliente, crear, sesion_bd):
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.9"})
+    with sesion_bd() as db:
+        versiones = {eid: db.get(Evidencia, eid).version for eid in (a, b)}
+    respuesta = relacionar(cliente, a, b)
+    assert respuesta.status_code == 201, respuesta.text
+    id_rel = respuesta.json()["data"]["id_relacion"]
+    etiqueta = cliente.post(
+        f"{BASE}/evidencias/{a}/etiquetas",
+        json={"nombre": "regresion"}, headers=CAPTURISTA,
+    )
+    assert etiqueta.status_code == 201, etiqueta.text
+    id_etq = etiqueta.json()["data"]["id_etiqueta"]
+    assert cliente.delete(
+        f"{BASE}/evidencias/{a}/etiquetas/{id_etq}", headers=CAPTURISTA,
+    ).status_code == 200
+    assert cliente.patch(
+        f"{BASE}/relaciones/{id_rel}/baja",
+        json={"motivo": "Corrección de prueba"}, headers=CAPTURISTA,
+    ).status_code == 200
+    with sesion_bd() as db:
+        for eid, version in versiones.items():
+            assert db.get(Evidencia, eid).version == version
+            movimientos = db.query(MovimientoCustodia).filter_by(
+                id_evidencia=eid
+            ).order_by(MovimientoCustodia.id_movimiento).all()
+            assert all(m.version == version for m in movimientos)
+    for eid in (a, b):
+        respuesta = cliente.get(
+            f"{BASE}/evidencias/{eid}/custodia", headers=CAPTURISTA,
+        )
+        assert respuesta.status_code == 200, respuesta.text
+        ids = [m["id_movimiento"] for m in respuesta.json()["data"]]
+        assert ids == sorted(ids)
+        assert len(ids) == len(set(ids))
+
+
+def test_rollback_baja_relacion_segundo_extremo(cliente, crear, sesion_bd, monkeypatch):
+    a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.10"})
+    respuesta = relacionar(cliente, a, b)
+    assert respuesta.status_code == 201, respuesta.text
+    id_rel = respuesta.json()["data"]["id_relacion"]
+    antes = _estado_mutaciones(sesion_bd)
+    original = relaciones.registrar_movimiento
+
+    def falla_segundo(db, evidencia, *args, **kwargs):
+        if evidencia.id_evidencia == b:
+            raise RuntimeError("fallo baja simulado")
+        return original(db, evidencia, *args, **kwargs)
+
+    monkeypatch.setattr(relaciones, "registrar_movimiento", falla_segundo)
+    with pytest.raises(RuntimeError, match="fallo baja simulado"):
+        cliente.patch(
+            f"{BASE}/relaciones/{id_rel}/baja",
+            json={"motivo": "Corrección de prueba"}, headers=CAPTURISTA,
+        )
+    assert _estado_mutaciones(sesion_bd) == antes
+    with sesion_bd() as db:
+        assert db.get(RelacionEvidencia, id_rel).activo is True
+        assert db.query(BitacoraAuditoria).filter_by(
+            accion="QUITAR_RELACION"
+        ).count() == 0
