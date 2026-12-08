@@ -1,7 +1,7 @@
 """RF-04.06: relaciones entre entidades y etiquetas."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 
@@ -595,3 +595,107 @@ def test_pg_etiqueta_concurrente_misma_evidencia(cliente, crear, sesion_bd):
         assert db.query(EvidenciaEtiqueta).filter_by(id_evidencia=a).count() == 1
         assert db.query(MovimientoCustodia).filter_by(accion="ETIQUETA").count() == 1
         assert db.query(BitacoraAuditoria).filter_by(accion="ETIQUETAR_EVIDENCIA").count() == 1
+
+
+# T24 v0.5: intercalaciones controladas. Solo PostgreSQL aislado.
+# El actor externo modifica filas de prueba directamente; no simula la API E3
+# ni acredita la auditoría de E3. NOWAIT verifica el conflicto real de locks.
+def _fila_concurrente(db, objetivo, eid):
+    from app.models import Caso, AsignacionCaso
+
+    if objetivo == "caso":
+        return db.query(Caso).filter_by(id_caso=1)
+    if objetivo == "asignacion":
+        return db.query(AsignacionCaso).filter_by(
+            id_caso=1, id_usuario=2, rol_en_caso="CAPTURISTA", activo=True)
+    return db.query(Evidencia).filter_by(id_evidencia=eid)
+
+
+def _cambio_externo(sesion_bd, objetivo, eid):
+    with sesion_bd() as db:
+        fila = _fila_concurrente(db, objetivo, eid).with_for_update(nowait=True).one()
+        if objetivo == "caso":
+            fila.estatus = "CERRADO"
+        elif objetivo == "asignacion":
+            fila.activo = False
+        else:
+            fila.activo = False
+            fila.version += 1
+        db.commit()
+
+
+@pytest.mark.parametrize("objetivo", ["caso", "asignacion", "evidencia"])
+def test_pg_relacion_protege_filas_hasta_commit(cliente, crear, sesion_bd, monkeypatch, objetivo):
+    from sqlalchemy.exc import DBAPIError
+
+    _exigir_postgresql(sesion_bd)
+    a = crear(referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    b = crear("IP", {"direccion_ip": "192.0.2.21"},
+              referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    listo, continuar = Event(), Event()
+    original = relaciones.registrar_movimiento
+
+    def pausar(db, evidencia, *args, **kwargs):
+        if not listo.is_set():
+            listo.set()
+            if not continuar.wait(10):
+                raise RuntimeError("Tiempo agotado en barrera de custodia T24")
+        return original(db, evidencia, *args, **kwargs)
+
+    monkeypatch.setattr(relaciones, "registrar_movimiento", pausar)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        futuro = pool.submit(relacionar, cliente, a, b)
+        try:
+            assert listo.wait(10), "La mutación no alcanzó custodia"
+            with sesion_bd() as db:
+                try:
+                    with pytest.raises(DBAPIError) as error:
+                        _fila_concurrente(db, objetivo, b).with_for_update(nowait=True).one()
+                    orig = error.value.orig
+                    assert (getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)) == "55P03"
+                finally:
+                    db.rollback()
+        finally:
+            continuar.set()
+        respuesta = futuro.result(timeout=15)
+    assert respuesta.status_code == 201, respuesta.text
+    _cambio_externo(sesion_bd, objetivo, b)
+    # Tras liberar locks, el actor externo modifica y la siguiente alta se deniega.
+    esperado = 403 if objetivo == "asignacion" else 409
+    antes = _estado_mutaciones(sesion_bd)
+    assert relacionar(cliente, a, b, "ASOCIADO_CON").status_code == esperado
+    assert _estado_mutaciones(sesion_bd) == antes
+    with sesion_bd() as db:
+        assert db.query(RelacionEvidencia).filter_by(activo=True).count() == 1
+        assert db.query(MovimientoCustodia).filter_by(accion="RELACION").count() == 2
+
+
+@pytest.mark.parametrize("objetivo", ["caso", "asignacion", "evidencia"])
+def test_pg_cambio_externo_precede_validacion(cliente, crear, sesion_bd, monkeypatch, objetivo):
+    _exigir_postgresql(sesion_bd)
+    a = crear(referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    b = crear("IP", {"direccion_ip": "192.0.2.22"},
+              referencia_plantilla={"origen": "CATALOGO_LOCAL"})
+    antes = _estado_mutaciones(sesion_bd)
+    listo, continuar = Event(), Event()
+    nombre = "_bloquear_evidencias" if objetivo == "evidencia" else "verificar_escritura"
+    original = getattr(relaciones, nombre)
+
+    def pausar(*args, **kwargs):
+        if not listo.is_set():
+            listo.set()
+            if not continuar.wait(10):
+                raise RuntimeError("Tiempo agotado en barrera de autorización T24")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(relaciones, nombre, pausar)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        futuro = pool.submit(relacionar, cliente, a, b)
+        try:
+            assert listo.wait(10), "La mutación no alcanzó la barrera"
+            _cambio_externo(sesion_bd, objetivo, b)
+        finally:
+            continuar.set()
+        respuesta = futuro.result(timeout=15)
+    assert respuesta.status_code == (403 if objetivo == "asignacion" else 409), respuesta.text
+    assert _estado_mutaciones(sesion_bd) == antes
