@@ -701,3 +701,29 @@ def test_pg_cambio_externo_precede_validacion(cliente, crear, sesion_bd, monkeyp
         respuesta = futuro.result(timeout=15)
     assert respuesta.status_code == (403 if objetivo == "asignacion" else 409), respuesta.text
     assert _estado_mutaciones(sesion_bd) == antes
+
+
+def test_grafo_conserva_aislados_y_excluye_aristas_historicas(cliente, crear):
+    local = {"origen": "CATALOGO_LOCAL"}
+    a = crear(referencia_plantilla=local)
+    b = crear("IP", {"direccion_ip": "192.0.2.31"}, referencia_plantilla=local)
+    c = crear("PERSONA", {"nombre_completo": "Persona ficticia aislada"},
+              referencia_plantilla=local)
+    otro = crear(caso=2, referencia_plantilla=local)
+    r = relacionar(cliente, a, b)
+    assert r.status_code == 201, r.text
+    id_rel = r.json()["data"]["id_relacion"]
+    r = cliente.get(f"{BASE}/casos/1/grafo", headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    datos = r.json()["data"]
+    assert [n["id"] for n in datos["nodos"]] == sorted([a, b, c])
+    assert otro not in [n["id"] for n in datos["nodos"]]
+    assert datos["aristas"] == [{"id": id_rel, "origen": a, "destino": b,
+                                 "tipo_relacion": "USA_CORREO"}]
+    r = cliente.patch(f"{BASE}/evidencias/{b}/baja",
+                      json={"motivo": "Baja ficticia para prueba"}, headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    r = cliente.get(f"{BASE}/casos/1/grafo", headers=CAPTURISTA)
+    assert r.status_code == 200, r.text
+    assert [n["id"] for n in r.json()["data"]["nodos"]] == sorted([a, c])
+    assert r.json()["data"]["aristas"] == []
