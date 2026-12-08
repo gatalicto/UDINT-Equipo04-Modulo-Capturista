@@ -1,11 +1,14 @@
 # Catálogo de los 12 Tipos de Entidad OSINT y sus Atributos
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T03).** Catálogo local de 12 tipos y 44 campos sin cambios SQL. Compatibilidad versionada E5 propia de demo: siete definiciones V1 inicializadas, referencia persistida, arreglos validados por elemento y rechazo histórico 409 comprobados. Homologación externa y equivalencias restantes no certificadas. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](../05_pruebas/04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **Proyecto:** Plataforma de Inteligencia UDINT – UPSLP  
 **Equipo:** Equipo 4 – Módulo Capturista: casos asignados y evidencia  
 **Responsable:** Héctor Josué Gómez Salazar — Analista y diseñador  
 **Actividad:** T03, WBS 2.2; prevista del 10 al 11 de noviembre de 2026  
 **Versión:** 0.5 — 8 de diciembre de 2026  
-**Estado:** propuesta de actualización documental; catálogo SQL conservado, integración E5 parcial y contrato objetivo en homologación.  
+**Estado:** entrega final; catálogo SQL conservado, compatibilidad versionada E5 en demostración y contrato 1.5.0.  
 **Corte E4:** `4c2d90d2664b97ef44fbba8c70a32b4b5fa6c473`.  
 **Base documental:** catálogo v0.4, blob `e4ce8f90e674eca3b23ad9ffd6058d04c9ade336`.
 
