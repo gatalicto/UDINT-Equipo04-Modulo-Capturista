@@ -552,10 +552,75 @@ def test_ip_propagada_a_custodia_y_bitacora(cliente, crear, monkeypatch):
     assert ips == ["192.0.2.44"] * 7
 
 
-def _exigir_postgresql(sesion_bd):
-    with sesion_bd() as db:
-        if db.get_bind().dialect.name != "postgresql":
-            pytest.skip("Requiere fixture PostgreSQL aislado de E4")
+@pytest.fixture()
+def entorno_pg_t24(motor_postgres, monkeypatch):
+    """BD exclusiva por prueba concurrente, sin savepoints compartidos.
+
+    Reutiliza el motor temporal de Juan solamente como referencia de servidor.
+    Crea otra base con nombre aleatorio, aplica las mismas migraciones y
+    confirma los datos ficticios antes de abrir conexiones independientes.
+    """
+    if motor_postgres is None:
+        pytest.skip("Requiere EQ04_TEST_POSTGRES_URL")
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import sessionmaker
+    from app import auth_jwt
+    from app.database import get_db
+    from app.main import app
+    from capturista.conftest import _migraciones_en_orden, _sembrar
+    import os
+
+    nombre = "udint_eq04_t24_" + uuid4().hex
+    admin = create_engine(motor_postgres.url.set(database="postgres"),
+                          isolation_level="AUTOCOMMIT")
+    motor = None
+    creada = False
+    try:
+        with admin.connect() as con:
+            con.execute(text(f'CREATE DATABASE "{nombre}"'))
+        creada = True
+        motor = create_engine(motor_postgres.url.set(database=nombre),
+                              connect_args={"options": "-c lock_timeout=5000 -c statement_timeout=15000"})
+        crudo = motor.raw_connection()
+        try:
+            with crudo.cursor() as cur:
+                for archivo in _migraciones_en_orden():
+                    cur.execute(archivo.read_text(encoding="utf-8"))
+            crudo.commit()
+        finally:
+            crudo.close()
+        Sesion = sessionmaker(bind=motor, autoflush=False)
+        with Sesion() as db:
+            _sembrar(db, postgres=True)
+        monkeypatch.setattr(auth_jwt, "JWT_SECRET", os.environ["JWT_SECRETO"])
+        monkeypatch.setattr(auth_jwt, "JWT_AUTH_ENABLED", False)
+
+        def _get_db():
+            with Sesion() as db:
+                yield db
+
+        monkeypatch.setitem(app.dependency_overrides, get_db, _get_db)
+        from capturista.conftest import datos_evidencia
+        with TestClient(app) as cliente:
+            def crear(clave="CORREO", atributos=None, caso=1, **extra):
+                extra.setdefault("referencia_plantilla", {"origen": "CATALOGO_LOCAL"})
+                r = cliente.post(f"{BASE}/casos/{caso}/evidencias",
+                                 json=datos_evidencia(clave, atributos, **extra),
+                                 headers=CAPTURISTA)
+                assert r.status_code == 201, r.text
+                return r.json()["data"]["id_evidencia"]
+            yield cliente, crear, Sesion
+    finally:
+        if motor is not None:
+            motor.dispose()
+        try:
+            if creada:
+                with admin.connect() as con:
+                    con.execute(text(f'DROP DATABASE "{nombre}" WITH (FORCE)'))
+        finally:
+            admin.dispose()
 
 
 def _dos_solicitudes(operacion):
@@ -569,8 +634,8 @@ def _dos_solicitudes(operacion):
         return list(pool.map(ejecutar, range(2)))
 
 
-def test_pg_relacion_concurrente_inversa(cliente, crear, sesion_bd):
-    _exigir_postgresql(sesion_bd)
+def test_pg_relacion_concurrente_inversa(entorno_pg_t24):
+    cliente, crear, sesion_bd = entorno_pg_t24
     a, b = crear(), crear("IP", {"direccion_ip": "192.0.2.13"})
     respuestas = _dos_solicitudes(
         lambda i: relacionar(cliente, a, b) if i == 0 else relacionar(cliente, b, a)
@@ -582,8 +647,8 @@ def test_pg_relacion_concurrente_inversa(cliente, crear, sesion_bd):
         assert db.query(BitacoraAuditoria).filter_by(accion="RELACIONAR_EVIDENCIA").count() == 2
 
 
-def test_pg_etiqueta_concurrente_misma_evidencia(cliente, crear, sesion_bd):
-    _exigir_postgresql(sesion_bd)
+def test_pg_etiqueta_concurrente_misma_evidencia(entorno_pg_t24):
+    cliente, crear, sesion_bd = entorno_pg_t24
     a = crear()
     respuestas = _dos_solicitudes(lambda i: cliente.post(
         f"{BASE}/evidencias/{a}/etiquetas",
@@ -627,10 +692,10 @@ def _cambio_externo(sesion_bd, objetivo, eid):
 
 
 @pytest.mark.parametrize("objetivo", ["caso", "asignacion", "evidencia"])
-def test_pg_relacion_protege_filas_hasta_commit(cliente, crear, sesion_bd, monkeypatch, objetivo):
+def test_pg_relacion_protege_filas_hasta_commit(entorno_pg_t24, monkeypatch, objetivo):
     from sqlalchemy.exc import DBAPIError
 
-    _exigir_postgresql(sesion_bd)
+    cliente, crear, sesion_bd = entorno_pg_t24
     a = crear(referencia_plantilla={"origen": "CATALOGO_LOCAL"})
     b = crear("IP", {"direccion_ip": "192.0.2.21"},
               referencia_plantilla={"origen": "CATALOGO_LOCAL"})
@@ -673,8 +738,8 @@ def test_pg_relacion_protege_filas_hasta_commit(cliente, crear, sesion_bd, monke
 
 
 @pytest.mark.parametrize("objetivo", ["caso", "asignacion", "evidencia"])
-def test_pg_cambio_externo_precede_validacion(cliente, crear, sesion_bd, monkeypatch, objetivo):
-    _exigir_postgresql(sesion_bd)
+def test_pg_cambio_externo_precede_validacion(entorno_pg_t24, monkeypatch, objetivo):
+    cliente, crear, sesion_bd = entorno_pg_t24
     a = crear(referencia_plantilla={"origen": "CATALOGO_LOCAL"})
     b = crear("IP", {"direccion_ip": "192.0.2.22"},
               referencia_plantilla={"origen": "CATALOGO_LOCAL"})
@@ -727,3 +792,10 @@ def test_grafo_conserva_aislados_y_excluye_aristas_historicas(cliente, crear):
     assert r.status_code == 200, r.text
     assert [n["id"] for n in r.json()["data"]["nodos"]] == sorted([a, c])
     assert r.json()["data"]["aristas"] == []
+
+
+@pytest.mark.parametrize("clave", ["", "clave-ficticia-eq9-pruebas"])
+def test_sin_jwt_precede_restriccion_delegada(cliente, jwt_obligatorio, clave):
+    for ruta in ("/tipos-relacion", "/casos/1/grafo"):
+        r = cliente.get(BASE + ruta, headers={"X-API-Key": clave})
+        assert r.status_code == 401, r.text
