@@ -452,3 +452,37 @@ def test_alta_y_edicion_no_exigen_ni_aceptan_institucionales():
         tipo, actuales, {"numero": "+524441234567", "id_caso": 7}, campos
     )
     assert limpios["id_caso"] == 7
+
+
+def test_institucionales_con_valor_del_contexto_se_aceptan_y_no_se_guardan():
+    from app.routers.evidencias import _atributos_edicion, _valor_principal
+
+    tipo = _tipo_telefono_local()
+    campos = fijar_principal(normalizar_plantilla_e5(_e5_institucional()), tipo)["campos"]
+    ctx = {"id_caso": 7, "id_capturista": 3, "numero_caso": "UDINT-2026-0007"}
+    # alta: el frontend manda los valores del expediente -> se descartan, no se guardan
+    enviados = {
+        "numero": "+524441234567",
+        "id_caso": 7,
+        "id_capturista": "3",
+        "numero_caso": "UDINT-2026-0007",
+    }
+    limpios, principal = _valor_principal(tipo, enviados, campos, contexto=ctx)
+    assert principal == "+524441234567"
+    assert not set(limpios) & {"id_caso", "numero_caso", "id_capturista"}
+    # un valor distinto al del sistema se rechaza
+    with pytest.raises(HTTPException) as exc:
+        _valor_principal(tipo, dict(enviados, id_caso=8), campos, contexto=ctx)
+    assert exc.value.status_code == 422
+    with pytest.raises(HTTPException):
+        _valor_principal(tipo, dict(enviados, id_capturista=99), campos, contexto=ctx)
+    # edición: coincide con el contexto -> se acepta; no coincide ni con historia ni contexto -> 422
+    actuales = {"numero": "+524441234567"}
+    limpios, _ = _atributos_edicion(
+        tipo, actuales, {"numero": "+524441234567", "id_caso": 7}, campos, contexto=ctx
+    )
+    assert "id_caso" not in limpios
+    with pytest.raises(HTTPException):
+        _atributos_edicion(
+            tipo, actuales, {"numero": "+524441234567", "id_caso": 9}, campos, contexto=ctx
+        )
