@@ -79,7 +79,7 @@ export default function App() {
             <Route path="/herramientas" element={<HerramientasPage />} />
             <Route path="/reportes" element={<ReportesPage />} />
             <Route path="/capturista" element={<CapturistaPage />} />
-            <Route path="/evidencias" element={<EvidenciasPage />} />
+            <Route path="/evidencias/*" element={<EvidenciasPage />} />
             <Route path="/consultor" element={<ConsultorPage />} />
             <Route path="/ia" element={<IaPage />} />
             <Route path="/alexa" element={<AlexaPage />} />
