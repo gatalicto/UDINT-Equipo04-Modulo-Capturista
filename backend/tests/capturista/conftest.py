@@ -31,7 +31,7 @@ from sqlalchemy.ext.compiler import compiles  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.services.evidencias_catalogo import tipos_de_migracion  # noqa: E402
+from app.services.evidencias_catalogo import raiz_repo, tipos_de_migracion  # noqa: E402
 from app.services.evidencias_config import config  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app import auth_jwt  # noqa: E402
@@ -83,7 +83,12 @@ CASOS = [
 ]
 
 URL_POSTGRES = os.getenv("EQ04_TEST_POSTGRES_URL")
-RAIZ_REPO = Path(__file__).resolve().parents[3]
+# Raíz del repo resuelta igual que en la app (funciona en host y en Docker)
+try:
+    RAIZ_REPO = raiz_repo()
+except FileNotFoundError as _error:  # se informa al usar los fixtures
+    RAIZ_REPO = None
+    _ERROR_RAIZ = str(_error)
 
 
 # Tipos de PostgreSQL de los modelos centrales, compilados para SQLite
@@ -173,6 +178,8 @@ def _sembrar(db, postgres: bool) -> None:
 # ---------------------------------------------------------------------------
 def _migraciones_en_orden() -> list[Path]:
     """Archivos SQL del docker-compose en su orden de montaje, sin la semilla."""
+    if RAIZ_REPO is None:
+        raise FileNotFoundError(_ERROR_RAIZ)
     compose = (RAIZ_REPO / "docker-compose.yml").read_text(encoding="utf-8")
     montajes = re.findall(
         r"\./([^:\s]+\.sql):/docker-entrypoint-initdb\.d/([^:\s]+)", compose

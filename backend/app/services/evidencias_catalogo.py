@@ -5,14 +5,43 @@ catálogo en SQLite (pruebas y demo local) sin duplicar las definiciones.
 """
 
 import json
+import os
 import re
 from pathlib import Path
 
-# backend/app/services/evidencias_catalogo.py -> raíz del repositorio
-MIGRACION = (
-    Path(__file__).resolve().parents[3]
-    / "V202611250401__eq04_capturista_evidencias.sql"
-)
+NOMBRE_MIGRACION = "V202611250401__eq04_capturista_evidencias.sql"
+
+
+def raiz_repo() -> Path:
+    """Raíz del repositorio (donde están las migraciones y ``docs/``).
+
+    En el contenedor ``backend`` solo se monta ``./backend`` como ``/app``,
+    así que la raíz no existe ahí. Orden de búsqueda:
+
+    1. Variable ``UDINT_RAIZ_REPO`` (p. ej. ``/repo`` si se monta ``./:/repo:ro``).
+    2. La raíz real cuando se corre desde el host (``backend/..``).
+    3. ``/repo`` como punto de montaje convencional.
+    """
+    candidatos = [
+        os.getenv("UDINT_RAIZ_REPO"),
+        Path(__file__).resolve().parents[3],
+        "/repo",
+    ]
+    for candidato in candidatos:
+        if candidato and (Path(candidato) / NOMBRE_MIGRACION).is_file():
+            return Path(candidato)
+    raise FileNotFoundError(
+        f"No se encontró {NOMBRE_MIGRACION}. Corra las pruebas desde el host "
+        "(cd backend && python -m pytest) o, en Docker, monte la raíz del "
+        "repositorio (volumes: - ./:/repo:ro) o defina UDINT_RAIZ_REPO."
+    )
+
+
+def ruta_repo(*partes: str) -> Path:
+    """Ruta dentro de la raíz del repo, p. ej. ruta_repo("docs", "04_integracion")."""
+    return raiz_repo().joinpath(*partes)
+
+
 _FILA = re.compile(
     r"\('(?P<clave>[A-Z_]+)', '(?P<nombre>[^']*)', '(?P<descripcion>[^']*)', "
     r"'(?P<atributos>\[.*?\])', (?P<archivo>TRUE|FALSE)\)",
@@ -21,7 +50,7 @@ _FILA = re.compile(
 
 
 def tipos_de_migracion() -> list[dict]:
-    texto = MIGRACION.read_text(encoding="utf-8")
+    texto = ruta_repo(NOMBRE_MIGRACION).read_text(encoding="utf-8")
     return [
         {
             "clave": m["clave"],
