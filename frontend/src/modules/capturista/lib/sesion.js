@@ -3,211 +3,132 @@
 // y los datos del usuario en localStorage con la clave "usuario_actual".
 // Los encabezados provisionales X-Dev-* SOLO se envían si VITE_DEV_AUTH_ENABLED=true
 // y no existe un JWT institucional.
-const CLAVE_TOKEN = 'token'
-const CLAVE_USUARIO = 'usuario_actual'
-const CLAVE_DEV = 'udint_sesion_dev'
-const DEV_POR_OMISION = { idUsuario: '2', rol: 'CAPTURISTA' }
-const ROLES_GENERALES = new Set(['ADMINISTRADOR', 'CAPTURISTA', 'CONSULTOR'])
+export const EVENTO_SESION = 'sesion:actualizada'
 
-let sesionDevEnMemoria = null
-let perfilEnMemoria = null
+const CLAVES_TOKEN = ['access_token', 'token', 'jwt_token', 'auth_token']
+const CLAVES_USUARIO = ['usuario_actual', 'usuario', 'perfil_usuario', 'user']
+const EVENTOS_SESION = [
+  EVENTO_SESION,
+  'sesion-actualizada',
+  'auth:changed',
+  'auth:login',
+  'auth:logout',
+]
 
-export function modoDesarrolloHabilitado() {
-  return String(import.meta.env?.VITE_DEV_AUTH_ENABLED || '').toLowerCase() === 'true'
-}
-
-function leerStorage(storage, clave) {
+function leerStorage(clave) {
   try {
-    return storage.getItem(clave)
+    return window.sessionStorage?.getItem(clave) ?? window.localStorage?.getItem(clave) ?? null
   } catch {
     return null
   }
 }
 
-function escribirLocal(clave, valor) {
-  try {
-    window.localStorage.setItem(clave, valor)
-  } catch {
-    // Sin almacenamiento disponible
-  }
-}
-
-function eliminarDeStorages(clave) {
-  try {
-    window.localStorage.removeItem(clave)
-  } catch {
-    // Ignorar
-  }
-  try {
-    window.sessionStorage.removeItem(clave)
-  } catch {
-    // Ignorar
-  }
-}
-
-function emitirCambioSesion(clave = '') {
-  try {
-    window.dispatchEvent(
-      new CustomEvent('udint:sesion-cambiada', { detail: { key: clave } }),
-    )
-  } catch {
-    // Ignorar fuera de navegador
-  }
-}
-
-// Observa cambios a "token" o "usuario_actual" realizados en la misma pestaña por E2
-function instalarObservadorStorageMismaPestana() {
-  if (typeof window === 'undefined' || window.__udintStorageObservado) return
-  window.__udintStorageObservado = true
-
-  const origSetItem = Storage.prototype.setItem
-  const origRemoveItem = Storage.prototype.removeItem
-  const origClear = Storage.prototype.clear
-
-  Storage.prototype.setItem = function (clave, valor) {
-    origSetItem.apply(this, arguments)
-    if (clave === CLAVE_TOKEN || clave === CLAVE_USUARIO) {
-      if (clave === CLAVE_USUARIO) perfilEnMemoria = null
-      queueMicrotask(() => emitirCambioSesion(clave))
-    }
-  }
-
-  Storage.prototype.removeItem = function (clave) {
-    origRemoveItem.apply(this, arguments)
-    if (clave === CLAVE_TOKEN || clave === CLAVE_USUARIO) {
-      if (clave === CLAVE_USUARIO) perfilEnMemoria = null
-      queueMicrotask(() => emitirCambioSesion(clave))
-    }
-  }
-
-  Storage.prototype.clear = function () {
-    origClear.apply(this, arguments)
-    perfilEnMemoria = null
-    queueMicrotask(() => emitirCambioSesion(''))
-  }
-}
-
-instalarObservadorStorageMismaPestana()
-
 export function tokenSesion() {
-  return (
-    leerStorage(window.localStorage, CLAVE_TOKEN) ||
-    leerStorage(window.sessionStorage, CLAVE_TOKEN) ||
-    ''
-  )
+  for (const clave of CLAVES_TOKEN) {
+    const valor = leerStorage(clave)
+    if (typeof valor === 'string' && valor.trim() !== '') {
+      return valor.trim()
+    }
+  }
+  return null
+}
+
+export function encabezadosSesion(extra = {}) {
+  const headers = { ...extra }
+  const token = tokenSesion()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  return headers
 }
 
 export function usuarioActual() {
-  if (perfilEnMemoria) return perfilEnMemoria
-  const raw =
-    leerStorage(window.localStorage, CLAVE_USUARIO) ||
-    leerStorage(window.sessionStorage, CLAVE_USUARIO)
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-export function guardarUsuarioActual(perfil) {
-  if (!perfil || typeof perfil !== 'object') return
-  perfilEnMemoria = perfil
-  escribirLocal(CLAVE_USUARIO, JSON.stringify(perfil))
-}
-
-export function limpiarCacheSesion() {
-  sesionDevEnMemoria = null
-  perfilEnMemoria = null
-}
-
-// Invalida credenciales locales rechazadas (HTTP 401) conforme a E2
-export function invalidarSesionLocal() {
-  limpiarCacheSesion()
-  eliminarDeStorages(CLAVE_TOKEN)
-  eliminarDeStorages(CLAVE_USUARIO)
-  emitirCambioSesion(CLAVE_TOKEN)
-}
-
-export function sesionDev() {
-  const normalizar = (s) => {
-    const rol = String(s?.rol || '').toUpperCase()
-    if (!s || !ROLES_GENERALES.has(rol)) {
-      return { idUsuario: String(s?.idUsuario || '2'), rol: 'CAPTURISTA' }
-    }
-    return { idUsuario: String(s.idUsuario || '2'), rol }
-  }
-
-  if (sesionDevEnMemoria) return normalizar(sesionDevEnMemoria)
-  try {
-    const raw = leerStorage(window.localStorage, CLAVE_DEV)
-    return normalizar(raw ? JSON.parse(raw) : DEV_POR_OMISION)
-  } catch {
-    return DEV_POR_OMISION
-  }
-}
-
-export function guardarSesionDev(sesion) {
-  const rol = String(sesion?.rol || '').toUpperCase()
-  const limpia = {
-    idUsuario: String(sesion?.idUsuario || '2'),
-    rol: ROLES_GENERALES.has(rol) ? rol : 'CAPTURISTA',
-  }
-  sesionDevEnMemoria = limpia
-  escribirLocal(CLAVE_DEV, JSON.stringify(limpia))
-  emitirCambioSesion(CLAVE_DEV)
-}
-
-export function encabezadosSesion() {
-  const token = tokenSesion()
-  if (token) {
-    return { Authorization: `Bearer ${token}` }
-  }
-  if (modoDesarrolloHabilitado()) {
-    const { idUsuario, rol } = sesionDev()
-    return { 'X-Dev-User-Id': String(idUsuario), 'X-Dev-Rol': rol }
-  }
-  return {}
-}
-
-export function rolActual(perfilExplicito = null) {
-  const token = tokenSesion()
-  if (token) {
-    const perfil = perfilExplicito || usuarioActual()
-    const rolPerfil = String(perfil?.rol || perfil?.rol_general || '').toUpperCase()
-    if (rolPerfil) return rolPerfil
-
+  for (const clave of CLAVES_USUARIO) {
+    const raw = leerStorage(clave)
+    if (!raw) continue
     try {
-      const cuerpo = JSON.parse(
-        atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')),
-      )
-      return String(cuerpo.rol ?? '').toUpperCase()
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed
+      }
     } catch {
-      return ''
+      // Ignorar entradas que no sean JSON válido
     }
   }
-  if (modoDesarrolloHabilitado()) {
-    return sesionDev().rol
-  }
-  return ''
+  return null
 }
 
-export function suscribirCambiosSesion(callback) {
-  const alStorage = (e) => {
-    if (!e.key || e.key === CLAVE_TOKEN || e.key === CLAVE_USUARIO) {
-      if (e.key === CLAVE_USUARIO) perfilEnMemoria = null
-      callback(e.key || '')
+export function sesionActual() {
+  const token = tokenSesion()
+  const usuario = usuarioActual()
+  if (!token && !usuario) return null
+  return { token, usuario }
+}
+
+export function rolActual(perfilInstitucional = null) {
+  const fuente = perfilInstitucional || usuarioActual()
+  const rol =
+    fuente?.rol_general ??
+    fuente?.rol ??
+    fuente?.role ??
+    fuente?.usuario?.rol_general ??
+    fuente?.usuario?.rol ??
+    ''
+  return typeof rol === 'string' ? rol.trim().toUpperCase() : ''
+}
+
+export function guardarSesion({ token, usuario } = {}) {
+  try {
+    if (typeof token === 'string' && token.trim() !== '') {
+      window.sessionStorage?.setItem('access_token', token.trim())
     }
+    if (usuario && typeof usuario === 'object') {
+      window.sessionStorage?.setItem('usuario_actual', JSON.stringify(usuario))
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(EVENTO_SESION))
+    }
+  } catch {
+    // Ignorar errores de almacenamiento restringido
   }
-  const alCambioInterno = (e) => {
-    callback(e.detail?.key || '')
+}
+
+export function cerrarSesion() {
+  try {
+    for (const clave of [...CLAVES_TOKEN, ...CLAVES_USUARIO]) {
+      window.sessionStorage?.removeItem(clave)
+      window.localStorage?.removeItem(clave)
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('auth:logout'))
+    }
+  } catch {
+    // Ignorar errores de almacenamiento restringido
+  }
+}
+
+export function suscribirCambioSesion(callback) {
+  if (typeof window === 'undefined' || typeof callback !== 'function') {
+    return () => {}
   }
 
-  window.addEventListener('storage', alStorage)
-  window.addEventListener('udint:sesion-cambiada', alCambioInterno)
+  const manejarStorage = (e) => {
+    if (!e.key || CLAVES_TOKEN.includes(e.key) || CLAVES_USUARIO.includes(e.key)) {
+      callback()
+    }
+  }
+
+  const manejarEvento = () => callback()
+
+  window.addEventListener('storage', manejarStorage)
+  for (const nombreEvento of EVENTOS_SESION) {
+    window.addEventListener(nombreEvento, manejarEvento)
+  }
+
   return () => {
-    window.removeEventListener('storage', alStorage)
-    window.removeEventListener('udint:sesion-cambiada', alCambioInterno)
+    window.removeEventListener('storage', manejarStorage)
+    for (const nombreEvento of EVENTOS_SESION) {
+      window.removeEventListener(nombreEvento, manejarEvento)
+    }
   }
 }
