@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import String, cast, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.database import get_db
 from app.models import Caso
@@ -60,6 +60,26 @@ def obtener_evidencia(db: Session, id_evidencia: int) -> Evidencia:
     evidencia = db.get(Evidencia, id_evidencia)
     if not evidencia:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Evidencia no encontrada")
+    return evidencia
+
+
+def bloquear_evidencia_escritura(db: Session, usuario: UsuarioActual, id_evidencia: int) -> Evidencia:
+    """Orden común: caso/asignación primero, después evidencia FOR UPDATE."""
+    inicial = obtener_evidencia(db, id_evidencia)
+    id_caso = inicial.id_caso
+    verificar_escritura(db, usuario, id_caso)
+    evidencia = (
+        db.query(Evidencia)
+        .options(lazyload("*"))
+        .filter(Evidencia.id_evidencia == id_evidencia)
+        .populate_existing()
+        .with_for_update(of=Evidencia)
+        .one_or_none()
+    )
+    if evidencia is None:
+        raise HTTPException(404, "Evidencia no encontrada")
+    if evidencia.id_caso != id_caso:
+        raise HTTPException(409, "La evidencia cambió de caso; vuelva a consultar")
     return evidencia
 
 
@@ -491,18 +511,7 @@ def modificar_evidencia(
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
     """Cambio con motivo obligatorio; guarda el antes y el después (RF-04.05)."""
-    evidencia = obtener_evidencia(db, id_evidencia)
-    verificar_escritura(db, usuario, evidencia.id_caso)
-    evidencia = (
-        db.query(Evidencia)
-        .filter(Evidencia.id_evidencia == id_evidencia)
-        .populate_existing()
-        .with_for_update(of=Evidencia)
-        .first()
-    )
-    if evidencia is None:
-        raise HTTPException(404, "Evidencia no encontrada")
-    verificar_escritura(db, usuario, evidencia.id_caso)
+    evidencia = bloquear_evidencia_escritura(db, usuario, id_evidencia)
     if not evidencia.activo:
         raise HTTPException(status.HTTP_409_CONFLICT, "La evidencia está dada de baja")
     try:
@@ -575,8 +584,7 @@ def dar_de_baja_evidencia(
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
     """Baja lógica: la evidencia y su historial se conservan (sin borrado físico)."""
-    evidencia = obtener_evidencia(db, id_evidencia)
-    verificar_escritura(db, usuario, evidencia.id_caso)
+    evidencia = bloquear_evidencia_escritura(db, usuario, id_evidencia)
     if not evidencia.activo:
         raise HTTPException(status.HTTP_409_CONFLICT, "La evidencia ya estaba de baja")
     evidencia.activo = False

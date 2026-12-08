@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.services.evidencias_config import config
 
@@ -81,6 +82,15 @@ def _nombre_seguro(nombre: str | None) -> str:
 async def guardar_archivo(
     archivo: UploadFile, id_caso: int, solo_imagenes: bool = False
 ) -> ArchivoGuardado:
+    """Interfaz asíncrona compatible para otros llamadores."""
+    return await run_in_threadpool(guardar_archivo_sync, archivo, id_caso, solo_imagenes)
+
+
+def guardar_archivo_sync(
+    archivo: UploadFile, id_caso: int, solo_imagenes: bool = False
+) -> ArchivoGuardado:
+    """Carga síncrona para mantener la transacción y sus bloqueos en un worker."""
+
     nombre = _nombre_seguro(archivo.filename)
     extension = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
     permitidas = EXTENSIONES_IMAGEN if solo_imagenes else set(TIPOS_PERMITIDOS)
@@ -100,8 +110,8 @@ async def guardar_archivo(
     tamano = 0
     cabecera = b""
     try:
-        with open(temporal, "wb") as salida:
-            while bloque := await archivo.read(TAMANO_BLOQUE):
+        with open(temporal, "xb", opener=lambda ruta, flags: os.open(ruta, flags, 0o600)) as salida:
+            while bloque := archivo.file.read(TAMANO_BLOQUE):
                 tamano += len(bloque)
                 if tamano > config.max_archivo_bytes:
                     raise HTTPException(
@@ -119,8 +129,9 @@ async def guardar_archivo(
                 status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                 "El contenido no corresponde a la extensión del archivo",
             )
+        # Si chmod falla, todavía solo existe el temporal.
+        os.chmod(temporal, 0o600)
         os.replace(temporal, destino)
-        os.chmod(destino, 0o600)
     finally:
         if temporal.exists():
             temporal.unlink()
@@ -132,6 +143,11 @@ async def guardar_archivo(
         tamano_bytes=tamano,
         hash_sha256=sha.hexdigest(),
     )
+
+
+def eliminar_archivo_no_confirmado(clave: str) -> None:
+    """Compensación exclusiva de una carga propia que no llegó a confirmarse."""
+    _ruta(clave).unlink(missing_ok=True)
 
 
 def ruta_archivo(clave: str) -> Path:
