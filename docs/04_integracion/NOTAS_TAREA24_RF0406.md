@@ -1,5 +1,8 @@
 # Tarea 24 — Candidato RF-04.06 v0.3
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T24).** Implementación RF-04.06 montada en demo-equipo4: relaciones dirigidas, unicidad activa por par y tipo, baja lógica, custodia de ambos extremos, etiquetas y grafo. Regresión E4 PostgreSQL 182 aprobadas (incluye pruebas de relaciones), geometría 7 aprobadas, build Vite exitoso y escenarios manuales comprobados. Concurrencia global de etiquetas y validación visual densa siguen pendientes. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](../05_pruebas/04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **Estado:** código candidato publicado para revisión e integración, NO desplegado. 7 de diciembre de 2026.
 
 Base: router individual `f045e19c073dcb04cf7281df7503f6055bf5ff54`, pruebas `c1667f34ba4ed34d6cdb9b2b5cf1673292e8f0d3`, grafo `d3ca38de61f966276caccbd8595b1017cfef43bc` de la rama integracion-equipo4. Se preservan las seis operaciones propias: tipos-relacion, alta/baja de relación, grafo, asignación/retirada de etiqueta; GET /etiquetas pertenece al router compartido de evidencias y queda pendiente de política de visibilidad.
