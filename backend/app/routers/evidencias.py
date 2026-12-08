@@ -48,7 +48,9 @@ from app.seguridad import (
 from app.services.custodia import registrar_bitacora, registrar_movimiento
 from app.services.plantillas import (
     ErrorPlantillaHistorica,
+    CAMPOS_INSTITUCIONALES,
     construir_catalogo_tipos,
+    es_campo_institucional,
     inyectar_metadatos_plantilla,
     definicion_plantilla_objeto,
     resolver_plantilla_creacion,
@@ -155,7 +157,20 @@ def _valor_principal(
         if campos_definicion is not None
         else list(tipo.atributos or [])
     )
-    campos = {c["nombre"]: c for c in lista_campos}
+    # Campos institucionales (id_caso, numero_caso, id_capturista...): los aporta el sistema,
+    # no se piden, no se validan como dinámicos ni se guardan en atributos.
+    institucionales = {c["nombre"] for c in lista_campos if es_campo_institucional(c)}
+    enviados = sorted(
+        k
+        for k in atributos_usuario
+        if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES
+    )
+    if enviados:
+        raise HTTPException(
+            422,
+            f"Los campos {', '.join(enviados)} son institucionales y los asigna el sistema",
+        )
+    campos = {c["nombre"]: c for c in lista_campos if c["nombre"] not in institucionales}
     desconocidos = sorted(set(atributos_usuario) - set(campos))
     if desconocidos:
         raise HTTPException(422, f"Atributos no definidos: {', '.join(desconocidos)}")
@@ -207,9 +222,14 @@ def _atributos_edicion(
     """Fusiona atributos del PUT sin perder ni reescribir datos históricos."""
     actuales = sanitizar_atributos_cliente(actuales)
     nuevos = sanitizar_atributos_cliente(nuevos)
-    campos = {c["nombre"]: c for c in campos_def}
+    institucionales = {c["nombre"] for c in campos_def if es_campo_institucional(c)}
+    campos = {c["nombre"]: c for c in campos_def if c["nombre"] not in institucionales}
     huerfanos = {k: v for k, v in actuales.items() if k not in campos}
     conservar: dict = {}
+    for k in [k for k in nuevos if k in institucionales or k.lower() in CAMPOS_INSTITUCIONALES]:
+        if k not in actuales or actuales[k] != nuevos[k]:
+            raise HTTPException(422, f"El campo '{k}' es institucional y lo asigna el sistema")
+        nuevos.pop(k)  # sin cambios: se conserva el valor histórico como atributo huérfano
     for k, v in nuevos.items():
         if k in campos:
             if campos[k].get("solo_lectura") and v != actuales.get(k):
