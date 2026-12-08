@@ -1,4 +1,4 @@
-"""RF-04.06: candidato de integración E4 (requiere seguridad compartida homologada)."""
+"""RF-04.06: consolidación E4; requiere servicios definitivos compartidos."""
 
 import re
 from contextlib import contextmanager
@@ -9,19 +9,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, lazyload
 
 from app.database import get_db
-from app.models import Etiqueta, Evidencia, EvidenciaEtiqueta, RelacionEvidencia
+from app.models_evidencias import Etiqueta, Evidencia, EvidenciaEtiqueta, RelacionEvidencia
 from app.respuestas import ok
 from app.routers.evidencias import obtener_evidencia
-from app.schemas import EtiquetaAsignar, Motivo, RelacionCrear
-from app.seguridad import (
+from app.schemas_evidencias import EtiquetaAsignar, Motivo, RelacionCrear
+from app.services.evidencias_seguridad import (
     UsuarioActual,
     obtener_usuario_actual,
     verificar_escritura,
     verificar_lectura,
 )
-from app.services.custodia import registrar_bitacora, registrar_movimiento
-from app.services.serializacion import relacion_a_dict
-from app.services.validacion import limpiar_texto, validar_tipo_relacion
+from app.services.evidencias_custodia import registrar_bitacora, registrar_movimiento
+from app.services.evidencias_serializacion import relacion_a_dict
+from app.services.evidencias_validacion import limpiar_texto, validar_tipo_relacion
 
 def _rechazar_clave_delegada(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
     """Defensa adicional: ninguna operación RF-04.06 admite API Key.
