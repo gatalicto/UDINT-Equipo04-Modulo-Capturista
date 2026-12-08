@@ -40,6 +40,5 @@ El Equipo 4 gestiona evidencias OSINT estructuradas de expedientes autorizados. 
 | OpenAPI | [1.5.0](../04_integracion/openapi_eq04.json) |
 | Plan | [v0.5](../05_pruebas/plan_de_pruebas_v0.5.md) |
 | Reporte final | [Resultados y limitaciones](../05_pruebas/04_Reporte_de_Pruebas.md) |
-| Demostración | [Guion T29 v1.0](../06_manuales/Guion_demostracion_y_defensa_T29_v1.0.md) |
 
 Los manuales de usuario y técnico se entregan en PDF por separado. El acceso docente requiere autorización si el repositorio permanece privado. Los resultados corresponden al entorno de demostración identificado, no a una certificación de toda la plataforma.
