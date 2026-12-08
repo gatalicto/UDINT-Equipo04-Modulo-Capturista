@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import HTTPException, APIRouter, Depends, Query
+from fastapi import HTTPException, APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.services.evidencias_seguridad import (
     rol_compatible,
 )
 from app.services import evidencias_plantillas as plantillas
+from app.services.plantillas import construir_catalogo_tipos
 
 router = APIRouter(prefix="/api/v1/capturista", tags=["Capturista: casos y catálogos"])
 
@@ -133,11 +134,12 @@ def listar_casos_asignados(
 
 @router.get("/tipos-entidad")
 def listar_tipos_entidad(
+    request: Request,
     db: Session = Depends(get_db),
     _: UsuarioActual = Depends(obtener_usuario_actual),
 ):
     """Catálogo de tipos de entidad con los campos del formulario dinámico."""
-    return ok([plantillas.tipo_con_campos(t) for t in plantillas.tipos_activos(db)])
+    return ok(construir_catalogo_tipos(plantillas.tipos_activos(db), request.headers.get("authorization")))
 
 
 @router.get("/etiquetas")

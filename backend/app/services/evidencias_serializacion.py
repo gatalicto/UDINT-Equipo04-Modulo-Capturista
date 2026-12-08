@@ -8,6 +8,18 @@ from app.models_evidencias import (
 )
 
 
+from app.services.plantillas import clasificar_metadatos_plantilla
+
+
+def referencia_evidencia(evidencia: Evidencia) -> dict | None:
+    estado, referencia = clasificar_metadatos_plantilla(evidencia.atributos)
+    if estado == "INVALIDA":
+        return None
+    if estado == "SIN_REFERENCIA":
+        return {"origen": "SIN_REFERENCIA"}
+    return referencia
+
+
 def archivo_a_dict(archivo: ArchivoEvidencia) -> dict:
     return {
         "id_archivo": archivo.id_archivo,
@@ -33,6 +45,7 @@ def evidencia_resumen(evidencia: Evidencia) -> dict:
             "nombre": evidencia.tipo.nombre,
         },
         "valor_principal": evidencia.valor_principal,
+        "referencia_plantilla": referencia_evidencia(evidencia),
         "fuente": evidencia.fuente,
         "herramienta": evidencia.herramienta,
         "fecha_obtencion": evidencia.fecha_obtencion,
@@ -51,13 +64,20 @@ def evidencia_resumen(evidencia: Evidencia) -> dict:
 
 
 def evidencia_detalle(
-    evidencia: Evidencia, relaciones: list[RelacionEvidencia]
+    evidencia: Evidencia, relaciones: list[RelacionEvidencia],
+    *,
+    definicion_plantilla: dict | None,
+    edicion_habilitada: bool = True,
+    error_plantilla_historica: str | None = None,
 ) -> dict:
     datos = evidencia_resumen(evidencia)
     datos.update(
         {
             "atributos": evidencia.atributos or {},
             "notas": evidencia.notas,
+            "definicion_plantilla": definicion_plantilla,
+            "edicion_habilitada": edicion_habilitada,
+            "error_plantilla_historica": error_plantilla_historica,
             "archivos": [archivo_a_dict(a) for a in evidencia.archivos if a.activo],
             "relaciones": [
                 relacion_a_dict(r, evidencia.id_evidencia) for r in relaciones
