@@ -1,12 +1,12 @@
-# Contrato OpenAPI consolidado E4 — v1.2.0
+# Contrato OpenAPI consolidado E4 — v1.3.0
 
-**Fecha:** 6 de diciembre de 2026. **Responsable:** Héctor Josué Gómez Salazar — Tarea 13. **Estado:** contrato de implementación, pendiente de pruebas y revisión grupal. No sustituye el OpenAPI generado por FastAPI en el backend central.
+**Fecha:** 7 de diciembre de 2026. **Responsable:** Héctor Josué Gómez Salazar — Tarea 13. **Estado:** contrato de implementación, pendiente de pruebas y revisión grupal. No sustituye el OpenAPI generado por FastAPI en el backend central.
 
 ## Base y alcance
 
-Se compararon los contratos individual (blob `4a8898c53ade4bd29fdd5da7ddbea9509cde92ee`) y grupal (`9a4cbdaa816ea67e6005bfb9435dc39f2a087d89`); coinciden en sus 19 rutas y 21 operaciones, incluida /health de E1. El individual fue la base por sus esquemas y respuestas más detallados. Se conservan los operationId y métodos. La v1.2.0 parte directamente de v1.1.0 (blob 3acaad1c870bdb8e52cb9587795869e9d632c4b4), incorpora acuerdos E3/E5/E7, revisión estática E8 y extensiones candidatas de esquemas. Conserva 19 rutas, 21 operaciones y sus operationId; no añade rutas ni tablas. Las extensiones marcadas PROPUESTA_INTERNA_PENDIENTE requieren homologación y no equivalen a decisiones internas aprobadas.
+Se compararon los contratos individual (blob `4a8898c53ade4bd29fdd5da7ddbea9509cde92ee`) y grupal (`9a4cbdaa816ea67e6005bfb9435dc39f2a087d89`); coinciden en sus 19 rutas y 21 operaciones, incluida /health de E1. El individual fue la base por sus esquemas y respuestas más detallados. Se conservan los operationId y métodos. La v1.2.0 parte directamente de v1.1.0 (blob 3acaad1c870bdb8e52cb9587795869e9d632c4b4), incorpora acuerdos E3/E5/E7, revisión estática E8 y extensiones candidatas de esquemas. Conserva 19 rutas, 21 operaciones y sus operationId; no añade rutas ni tablas. La v1.3.0 parte de v1.2.0 (blob `341d2259d56f83f358b02c08dcc2a68d619cd882`), incorpora modelo/requerimientos/catálogo v0.4 y auditoría Arturo–Moi `4e61b4a`. Conserva 19 rutas, 21 operaciones y todos los operationId. Las extensiones condicionadas o pendientes requieren homologación; el contrato no certifica implementación.
 
-[Contrato JSON](openapi_eq04.json) · [Catálogo v0.3](../02_requerimientos/catalogo_de_tipos_de_entidades.md) · [Requerimientos v0.3](../02_requerimientos/requerimientos_detallados_e_historias_de_usuario.md) · [Modelo v0.3](../03_diseno/modelo_de_datos_de_evidencia_y_cadena_de_custodia.md) · [Alcance](../01_alcance/Alcance_Modulo4_UDINT_v0.2.docx) · [Minuta](../07_gestion/Minuta_acuerdos_integracion_Equipo4_v0.3.docx).
+[Contrato JSON](openapi_eq04.json) · [Catálogo v0.4](../02_requerimientos/catalogo_de_tipos_de_entidades.md) · [Requerimientos v0.4](../02_requerimientos/requerimientos_detallados_e_historias_de_usuario.md) · [Modelo v0.4](../03_diseno/modelo_de_datos_de_evidencia_y_cadena_de_custodia.md) · [Alcance](../01_alcance/Alcance_Modulo4_UDINT_v0.3.docx) · [Minuta](../07_gestion/Minuta_acuerdos_integracion_Equipo4_v0.4.docx).
 
 ## Matriz de autorización prevista
 
@@ -16,7 +16,7 @@ Se compararon los contratos individual (blob `4a8898c53ade4bd29fdd5da7ddbea9509c
 | Casos asignados / lista / detalle / grafo / resumen | Global | Caso asignado | Lectura del caso asignado | No (acuerdo E7) | Solo lista/detalle con JWT + clave y permisos del usuario |
 | Archivos: verificación/descarga; custodia | Global | Caso asignado | Sí, caso asignado activo (acuerdo E3) | No (acuerdo E7) | No; solo lista/detalle |
 | Altas, ediciones, bajas, archivos (carga), relaciones y etiquetas | Global en estatus de escritura | Caso asignado, estatus de escritura | No | No | No |
-| Estadísticas | Global (propuesta) | No por defecto | No | No por defecto | No |
+| Estadísticas | Global (criterio interno v0.4) | No | No | No por defecto | No |
 
 En todas las filas, un rol contextual no eleva el rol general; EN PAUSA y CERRADO son de solo lectura, incluso para ADMINISTRADOR. CAPTURISTA sin asignación activa no tiene acceso al caso. La lectura sensible autorizada registra auditoría/custodia sin modificar evidencia: consulta de custodia en bitácora común; verificación/descarga mediante acciones existentes y auditoría según resultado. Los permisos INVESTIGADOR aplican a rol general CAPTURISTA con asignación activa; no elevan CONSULTOR. Denegar CONSULTOR directo incluso con asignación contextual. Catálogos sin id_caso no autorizan consultar expedientes.
 
@@ -28,34 +28,40 @@ Para lista y detalle, OpenAPI expresa dos modos: BearerAuth para cliente humano;
 
 **Decisión propuesta para cerrar parte del riesgo:** incluir_contenido=true exige ambas credenciales, ya que el frontend dispone del detalle individual y E9 solicitó este parámetro. Requiere confirmación al integrar. Para el detalle compartido y llamadas de lista sin el parámetro, un JWT humano y una llamada E9 que omite X-API-Key pueden ser indistinguibles; OpenAPI por sí solo no resuelve esa condición. E9 debe enviar las dos credenciales y E2/E9 deberán concretar identificación confiable de llamadas delegadas (p. ej. contexto de token/gateway) si se requiere rechazar una omisión indistinguible del acceso humano. No declarar esa garantía implementada. Las credenciales delegadas no se admiten para escrituras.
 
+E10: reutiliza el resumen E3 con JWT delegado institucional y API Key exclusiva `evidencias:resumen`, vínculo vigente, rol/usuario vigentes, revocación y permiso de caso. La emisión/intercambio e identificación de delegación están pendientes E1/E2/E10. La alternativa objetivo figura en `x-acceso-delegado-condicionado`, NO en security operativo: no habilitar antes de acuerdo y prueba. No intercambiar alcances E9/E10 ni aceptar clave sola, ID arbitrario o token delegado en otras rutas.
+
 ## Consumo intermodular
 
 - E3: GET /api/v1/capturista/casos/{id_caso}/resumen, leer data; total_evidencias, total_archivos, total_relaciones, ultima_captura, capturistas y por_tipo_entidad, además de id_caso.
-- E5: catálogo v0.3; consulta de listado/detalle mediante JWT; equivalencias, ALIAS con/sin plataforma y cardinalidad acordados; conservar id/version efectivos de plantilla. Captura analítica referencia id_evidencia sin duplicar archivos ni custodia. Ver sección específica.
+- E5: catálogo v0.4; consulta de listado/detalle/histórico mediante JWT; equivalencias, ALIAS con/sin plataforma y cardinalidad acordados; conservar id/version efectivos de plantilla. Captura analítica referencia id_evidencia sin duplicar archivos ni custodia. Ver sección específica.
 - E7: acuerdo mutuo de no consumo directo E4 esta fase. CONSULTOR usa vistas y /api/v1/consultor/* propios de E7; no habilitar rutas/credenciales E4 ni ampliar permisos por rol contextual.
 - E8: consulta directa de tablas activas; /estadisticas permanece como interfaz propia, no como dependencia E8. PR #22 revisión b9ebd471 comprobó consulta directa de evidencias, tipos y adjuntos activos; archivos_sha256 cuenta registros, no verificaciones físicas. Su agrupación por autor de evidencia difiere del indicador propio E4 por usuario de carga. No afirmar fusión ni prueba integrada.
 - E9: GET /casos/{id_caso}/evidencias?incluir_contenido=true y GET /evidencias/{id_evidencia}, bajo prefijo /api/v1/capturista; JWT y X-API-Key evidencias:leer. No hay procesos autónomos ni endpoint masivo adicional.
-- E10: integración de consumo pospuesta. Equipos 6 y 11 sin integración directa acordada.
+- E10: resumen funcional acordado, seguridad condicionada; simulación no acredita integración. Equipos 6 y 11 sin integración directa acordada.
 
-## Integración de plantillas E5 (acuerdo del 6 de diciembre)
+## Integración de plantillas E5 (acuerdos del 6–7 de diciembre)
 
 | Operación de E5 (externa a E4) | Contrato declarado por E5 |
 | --- | --- |
 | GET /api/v1/plantillas | JWT; filtros opcionales tipo_entidad y activa; {total,data:[{id,nombre,tipo_entidad,version,activa}]} |
-| GET /api/v1/plantillas/{id} | JWT; detalle con campos[] |
+| GET /api/v1/plantillas/{id} | JWT; detalle vigente con campos[] |
+| GET /api/v1/plantillas/{id}/versiones/{version} | JWT; histórico exacto inmutable; 404 si no existe |
 
 E5 declara 401/404 ErrorResponse {error,codigo}, campos nombre, etiqueta, tipo_dato, obligatorio, multiple, opciones, validacion, plantilla_destino, solo_lectura, fuente, oculto, ayuda, seccion y orden. tipo_dato: texto, texto_largo, numero, fecha, correo, telefono, url, ip, lista, vinculo, evidencia. opciones es arreglo de {valor,etiqueta} para lista y null en los demás. multiple=true exige arreglo. Traducir lista a seleccion, conservar equivalencias, separar contexto y referencias. No reenviar JWT a un servicio no confiable; errores de E5 no conceden autorización E4. El YAML v1.0.0 fue reportado validado y probado por E5 con Prism (mock sin /api/v1), pero aún no se recibió/revisó aquí. PR #14 bd6778e revisado antes del nuevo contrato no contenía dichas dos rutas; no afirmar implementación disponible. No agregar rutas externas a paths de E4.
 
 **Requisito acordado:** guardar identificador y versión efectiva de plantilla E5; distinguir catálogo local e históricos sin referencia. No confundir con version de evidencia ni sobrescribir registros históricos.
 
-**Extensiones candidatas del contrato E4 (pendientes de Arturo/Moisés y YAML):**
+**Contrato objetivo v1.3.0 (homologación pendiente):**
 
-- CampoPlantilla mantiene opciones como arreglo de textos canónicos para evitar romper consumidores v1.1.0; opciones_detalle agrega pares valor/etiqueta. Los tipos exactos externos y representación de valores originales se confirman con YAML y adaptador. Se agregan metadatos opcionales de presentación; fuente y plantilla_destino se interpretan internamente, sin exponer contexto o vínculos como atributos escalares.
-- TipoEntidadCatalogo conserva origen_plantilla; referencia_plantilla opcional identifica la definición efectiva y debe coincidir con origen_plantilla.
-- EvidenciaCrear admite la misma referencia candidata para verificar qué definición vio el usuario; si se elige E5, el backend exige referencia verificable y no confía en ella como metadato persistido. id/version admiten entero o texto no vacío provisionalmente, sin coerción. CATALOGO_LOCAL no inventa id/version E5.
-- Propuesta de comportamiento: si cambia definición antes del guardado, 409 y recarga; solicitudes antiguas sin referencia solo se aceptan con captura local explícita/compatible, nunca sustituyendo silenciosamente E5. Esto requiere confirmar el protocolo con frontend/backend; no es garantía de compatibilidad para clientes antiguos que ya usen E5.
-- Edición ordinaria preserva referencia y atributos históricos; no admitir modificación directa de referencia ni clave reservada. Si no se puede validar definición compatible, no editar; posible 409 pendiente de homologar. Acceso a versiones históricas y estrategia de edición humana aún pendientes; no exponer metadatos internos a E9 por defecto.
-- Persistencia propuesta en atributos JSONB reservado (_plantilla), pendiente de Arturo; separar campos de negocio de metadatos, comprobar búsqueda, serialización, vistas/máscaras E7 y custodia. Alternativa de almacenamiento separado requeriría coordinación E1. El contrato candidato no obliga a una migración física ni decide el mecanismo histórico.
+- `CampoPlantilla`: normalizar lista a seleccion, multiple por elemento, opciones canónicas y opciones_detalle; conservar metadatos compatibles. No convertir tipos desconocidos automáticamente a texto. Vínculo/evidencia y validación externa requieren homologación. Proyectar siete plantillas a nueve claves E4 (cuenta y dominio_ip con dos proyecciones cada una), principal semántico por catálogo, sin inferir ID ni tipo.
+- `ReferenciaPlantilla` (alta): EQUIPO_5 con ID explícito real y versión entera positiva, o CATALOGO_LOCAL sin ID/version. ID entero/texto transitorio hasta YAML; candidato usa texto. `ReferenciaPlantillaConsulta` agrega SIN_REFERENCIA exclusivamente para ausencia de _plantilla, no nueva marca persistida. Referencia corrupta: se propone null y edición bloqueada con mensaje; no confundir con SIN_REFERENCIA ni inventar otro origen. Esta representación requiere homologación.
+- `TipoEntidadCatalogo`: referencia coherente con origen, campos no vacíos, definición compatible, activa e identidad solicitada. Campos auxiliares plantilla_id/version_plantilla son transitorios y locales null. Alta sin referencia solo compatibilidad local comprobable; plantilla_id legado no sustituye referencia completa y no permite elegir E5 implícitamente.
+- `DefinicionPlantilla`: origen, id, version, clave_tipo E4, campos no vacíos; local con id/version null. Consulta humana incluye referencia_plantilla, definicion_plantilla, edicion_habilitada y error_plantilla_historica. E5 histórica exacta ID/version/proyección; si falla, detalle autorizado con definición null, edición false y mensaje. No usar E5 vigente para históricos locales. El indicador no sustituye permisos/estatus. E9 solo contenido autorizado, sin definición de edición ni _plantilla interno; referencia explícita solo si autorizada/necesaria. Separación de respuesta humana/delegada en homologación.
+- Alta: 422 referencia inválida/incompleta, SIN_REFERENCIA o proyección incompatible; 409 con detail.codigo=PLANTILLA_VERSION_CONFLICTO, mensaje y version_vigente cuando conocida; 503 PLANTILLA_NO_DISPONIBLE si E5 seleccionado no recuperable/incompleto. Nunca fallback silencioso de una selección E5, ni encubrir 401/403. Histórica válida puede estar inactiva.
+- PUT: resolver histórica antes de modificar incluso notas; 409 PLANTILLA_HISTORICA_NO_DISPONIBLE si no compatible. Omitir atributos si no cambian; conservar históricos intactos/huérfanos, proteger ocultos/solo lectura, rechazar nuevos desconocidos y manipulación de _plantilla. Comparación estricta de tipo JSON; eliminación de opcionales editables según formulario completo en homologación. No modificar procedencia/tipo por edición ordinaria.
+- Institucionales acordados id_caso, numero_caso, id_capturista: omisión aceptada; si enviados coinciden con ruta/caso/sesión en alta o evidencia/caso/autor original en edición, descartar sin nuevas copias; si difieren, 422. Edición conserva institucional histórico intacto (también si se envía valor actual coincidente). Actor de edición distinto del autor se registra en custodia. Clasificación de restantes y alias pendiente. No equiparar oculto/solo lectura con institucional.
+- Persistencia candidata en evidencias.atributos JSONB reservado _plantilla; no columna nueva ni FK E5. M09 de matriz tiene errata cap_tipos_entidad.atributos; corregir posteriormente. Separar búsqueda/serialización/vistas E7/E9 y conservar referencia efectiva en ALTA/custodia. No backfill histórico.
+- UI debe conservar detail.codigo/mensaje/version_vigente; solo conflicto de versión ofrece recarga. Otros 409 (baja, estatus, etc.) no son conflicto de plantilla. No guardar ante error ni generar custodia de éxito. 
 
 ## Ejemplos ficticios
 
@@ -68,7 +74,8 @@ Alta de correo (POST /api/v1/capturista/casos/1/evidencias; usuario autorizado, 
   "fuente": "Registro de prueba",
   "herramienta": "Revisión manual",
   "fecha_obtencion": "2026-12-05T12:00:00Z",
-  "notas": "Ejemplo ficticio"
+  "notas": "Ejemplo ficticio",
+  "referencia_plantilla": {"origen": "CATALOGO_LOCAL"}
 }
 ```
 
@@ -106,16 +113,20 @@ Ejemplo de extensión candidata en formulario E5 (id/version ficticios, no garan
 {"origen_plantilla":"EQUIPO_5","referencia_plantilla":{"origen":"EQUIPO_5","id":"persona-demo","version":1}}
 ```
 
-El cliente reenviaría referencia_plantilla en alta, y el servidor comprobaría la definición efectiva. La referencia no sustituye id_tipo_entidad/clave_tipo ni acredita autorización. Captura local propuesta: {"origen":"CATALOGO_LOCAL"}. Los campos nuevos no están implementados.
+El cliente reenvía referencia_plantilla en alta según contrato objetivo, y el servidor comprobaría la definición efectiva. La referencia no sustituye id_tipo_entidad/clave_tipo ni acredita autorización. Captura local: {"origen":"CATALOGO_LOCAL"}. Hay implementación candidata parcial; falta homologación y pruebas.
 
-## Adecuaciones pendientes
+## Adecuaciones pendientes y verificación
 
-1. Conectar autenticación definitiva E2 y resolver identificación delegada; durante pruebas la interfaz E1 devuelve 403 para clave inválida/expirada/inactiva. E2 deberá homologar códigos definitivos; no asumir igualdad exacta.
-2. Implementar ALIAS y equivalencias confirmadas, campos múltiples y rutas E5 declaradas; revisar YAML exacto, definición histórica, representación candidata y protocolo de cambio de versión. Aprobar persistencia con Arturo y homologar interfaz con Moisés. Confirmar política de visibilidad del catálogo global de etiquetas.
-3. Implementar y probar los permisos ya acordados: INVESTIGADOR activo con rol CAPTURISTA puede consultar custodia, verificar y descargar; CONSULTOR directo denegado. No se requiere prueba positiva de consumo E7 directo.
-4. Versionamiento de carga de archivo: código grupal incrementa version; modelo v0.3 propone registrar versión vigente sin incremento. Resolver con Arturo antes de cerrar pruebas. Edición y baja incrementan versión.
-5. Confirmar base temporal de estadísticas y zona horaria de rangos; estadísticas solo ADMINISTRADOR es propuesta conservadora.
-6. Homologar errores, esquemas de respuesta, restricciones por estatus, auditoría de lecturas y seguridad del archivo con routers centrales. /health es compartido, no registrar otro health.
-7. Validar formalmente OpenAPI 3.1 y comparar con /openapi.json una vez integrado el router. Ejecutar pruebas positivas y negativas, incluida doble credencial, filtros, custodia, permisos E3/E7, opciones/campos múltiples, versionamiento de plantilla, históricos y ausencia de regresiones. Validar CAT-09 a CAT-12, HU-10/CA-06 a CA-09 y MD-10 a MD-12; pruebas condicionadas a las decisiones internas y disponibilidad externa. Una revisión estática no acredita despliegue.
+1. E1/E2: autenticación definitiva, revocación, roles vigentes, eventos de sesión y montaje único; identificación delegada E9 y política incluir_contenido=true; E10 condicionado. Mantener /health central y no duplicar rutas.
+2. E5: recibir YAML/API real, cerrar siete proyecciones/nueve claves, equivalencias, campos institucionales restantes, identidad/vigencia en todos los caminos, principal semántico, referencias dañadas, local sin IDs ficticios y protección histórica. A01–A07 de auditoría 4e61b4a.
+3. Moi: MO01–MO05 (detail estructurado, referencia de alta completa, identidad histórica estricta, fallback local seguro y contexto). No declarar compatibilidad por inspección.
+4. Custodia: orden ascendente id_movimiento; versión inicial 1, incremento solo modificación/baja; carga, relaciones, etiquetas y lecturas registran versión vigente. Servicio único, transacción, rollback/compensación disco, actor real. Permisos INVESTIGADOR sensible y denegación CONSULTOR directa ya acordados. Visibilidad etiquetas, colisión y baja de arista con extremo inactivo pendientes.
+5. Estadísticas E4 solo ADMINISTRADOR, actividad por fecha_registro/fecha_carga; búsqueda por fecha_obtencion, zona horaria e inclusividad pendientes. E8 SQL directo y conteos activos, sin confundir registros de hash con verificaciones.
+6. Consolidar backend central, routers/ORM/seguridad, fixtures T24 coordinados con Juan, pruebas API/PostgreSQL/UI del mismo commit. No modificar SQL aprobado ni volúmenes compartidos.
+7. Trazabilidad: CAT-01–CAT-18, HU-10 CA-01–CA-17, MD-01–MD-16, M01–M29; actualizar plan v0.4 después. E10 variante positiva condicionada; E7 consumo directo no aplica. Los resultados históricos de otros cortes no acreditan este contrato.
+
+**Comprobación estática de esta actualización:** JSON parseado, 19 rutas, 21 operaciones y sus operationId idénticos a v1.2.0; 37 esquemas, 154 referencias locales resueltas, parámetros de ruta y esquemas de seguridad referenciados comprobados. No se ejecutó un validador OpenAPI externo, pytest, compilación frontend ni API real E5. Validación formal OpenAPI 3.1 y comparación con /openapi.json generado siguen pendientes.
+
+[Contrato v1.3.0, commit cdeace9](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/blob/cdeace92537d78938049ed34f43a89bf5b5e8099/docs/04_integracion/openapi_eq04.json) · [Auditoría base 4e61b4a](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/4e61b4adbd2459d6faaa2fb40bd9957e0ae74f1e) · [Matriz v0.4](../07_gestion/Matriz_adecuaciones_Equipo4_v0.4.xlsx) · [Plan vigente v0.3](../05_pruebas/plan_de_pruebas.md).
 
 No se modifica código fuente, migración SQL ni archivos de otros equipos.
