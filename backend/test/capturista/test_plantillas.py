@@ -2,8 +2,8 @@
 
 import httpx
 
-from app.capturista.config import config
-from app.capturista.services import plantillas
+from app.services.evidencias_config import config
+from app.services import evidencias_plantillas as plantillas
 from capturista.conftest import CAPTURISTA, datos_evidencia
 
 PLANTILLA_EQ5 = {

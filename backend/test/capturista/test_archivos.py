@@ -3,10 +3,10 @@
 import hashlib
 import io
 
-from app.capturista.config import config
-from app.capturista.models import ArchivoEvidencia
-from app.capturista.semilla import png_demo
-from app.capturista.services import almacenamiento
+from app.services.evidencias_config import config
+from app.models_evidencias import ArchivoEvidencia
+from app.services.evidencias_semilla import png_demo
+from app.services import evidencias_almacenamiento as almacenamiento
 from capturista.conftest import CAPTURISTA, OTRO_CAPTURISTA
 
 BASE = "/api/v1/capturista"

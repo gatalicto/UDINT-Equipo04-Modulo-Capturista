@@ -3,7 +3,7 @@
 import pytest
 from fastapi import HTTPException
 
-from app.capturista.services.validacion import (
+from app.services.evidencias_validacion import (
     limpiar_texto,
     validar_atributos,
     validar_tipo_relacion,
