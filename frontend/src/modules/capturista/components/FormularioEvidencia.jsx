@@ -13,6 +13,24 @@ const INPUT_POR_TIPO = {
   numero: 'number',
 }
 
+// Campos institucionales determinados exclusivamente por el servidor (nunca se envían desde el cliente)
+const CAMPOS_SERVIDOR_OMITIR = new Set([
+  'fecha_captura',
+  'fecha_registro',
+  'fecha_creacion',
+  'fecha_actualizacion',
+  'fecha_modificacion',
+  'id_evidencia',
+  'evidencia_id',
+  'version',
+  'activo',
+  'hash_sha256',
+  'id_usuario_modificacion',
+  '_plantilla',
+])
+
+const ORIGENES_CONSULTA_VALIDOS = new Set(['EQUIPO_5', 'CATALOGO_LOCAL', 'SIN_REFERENCIA'])
+
 const esCampoMultiple = (campo) =>
   Boolean(campo?.multiple || campo?.tipo === 'seleccion_multiple')
 
@@ -24,6 +42,31 @@ const esCampoSoloLectura = (campo) =>
 
 const esCampoOculto = (campo) =>
   Boolean(campo?.oculto || campo?.hidden)
+
+function tieneCamposValidos(definicion) {
+  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
+    return false
+  }
+  if (definicion.campos.length === 0) return false
+  return definicion.campos.every(
+    (c) =>
+      c &&
+      typeof c === 'object' &&
+      typeof c.nombre === 'string' &&
+      c.nombre.trim() !== '' &&
+      typeof c.tipo === 'string' &&
+      c.tipo.trim() !== '',
+  )
+}
+
+function esDefinicionLocalPura(definicion) {
+  if (!tieneCamposValidos(definicion)) return false
+  const origen =
+    definicion.referencia_plantilla?.origen ??
+    definicion.origen_plantilla ??
+    definicion.origen
+  return origen === 'CATALOGO_LOCAL' || origen === undefined || origen === null
+}
 
 function normalizarDefinicionObjeto(definicion, metaFallback = null) {
   if (!definicion) return null
@@ -65,6 +108,9 @@ function obtenerOpcionesCampo(campo) {
 }
 
 function obtenerValorInicialCampo(campo, contexto = {}) {
+  const clave = String(campo.nombre || '').toLowerCase()
+  if (CAMPOS_SERVIDOR_OMITIR.has(clave)) return undefined
+
   const explicito =
     campo.valor_defecto ??
     campo.default ??
@@ -75,14 +121,28 @@ function obtenerValorInicialCampo(campo, contexto = {}) {
     return explicito
   }
 
-  // Para campos institucionales ocultos o de solo lectura conocidos del expediente
+  // Campos institucionales de contexto aceptados y validados por el backend durante el alta
   if (esCampoOculto(campo) || esCampoSoloLectura(campo)) {
-    const clave = String(campo.nombre || '').toLowerCase()
     if ((clave === 'id_caso' || clave === 'caso_id') && (contexto.idCaso ?? contexto.caso?.id_caso)) {
-      return contexto.idCaso ?? contexto.caso.id_caso
+      return Number(contexto.idCaso ?? contexto.caso.id_caso)
     }
     if ((clave === 'numero_caso' || clave === 'folio_caso') && contexto.caso?.numero_caso) {
       return contexto.caso.numero_caso
+    }
+    if ((clave === 'id_capturista' || clave === 'capturista_id') && contexto.idCapturista) {
+      return Number(contexto.idCapturista)
+    }
+    if (clave === 'titulo_caso' && contexto.caso?.titulo) {
+      return contexto.caso.titulo
+    }
+    if (clave === 'categoria_delito' && contexto.caso?.categoria_delito) {
+      return contexto.caso.categoria_delito
+    }
+    if (clave === 'prioridad_caso' && contexto.caso?.prioridad) {
+      return contexto.caso.prioridad
+    }
+    if (clave === 'estatus_caso' && contexto.caso?.estatus) {
+      return contexto.caso.estatus
     }
   }
 
@@ -322,57 +382,152 @@ function CampoDinamico({ campo, valor, onChange, mono, editando }) {
   )
 }
 
-function coincidePlantillaExacta(definicion, meta) {
-  if (!definicion || typeof definicion !== 'object' || !Array.isArray(definicion.campos)) {
+function coincidePlantillaExacta(definicion, meta, claveEsperada = null) {
+  if (!tieneCamposValidos(definicion)) return false
+  if (!meta || typeof meta !== 'object') return false
+
+  // 1. Verificar origen === EQUIPO_5
+  if (meta.origen !== 'EQUIPO_5') return false
+  const origenDef =
+    definicion.referencia_plantilla?.origen ??
+    definicion.origen_plantilla ??
+    definicion.origen
+  if (origenDef !== undefined && origenDef !== null && origenDef !== 'EQUIPO_5') {
     return false
   }
-  if (!meta) return true
 
+  // 2. Verificar identificador exacto
+  const idMeta = meta.id
   const idDef =
+    definicion.referencia_plantilla?.id ??
     definicion.id ??
     definicion.id_plantilla ??
-    definicion.plantilla_id ??
-    definicion.clave_tipo ??
-    definicion.clave
-  if (meta.id && idDef && String(idDef) !== String(meta.id)) {
+    definicion.plantilla_id
+  if (
+    idMeta === undefined ||
+    idMeta === null ||
+    String(idMeta).trim() === '' ||
+    idDef === undefined ||
+    idDef === null ||
+    String(idDef).trim() === '' ||
+    String(idDef).trim() !== String(idMeta).trim()
+  ) {
     return false
   }
-  const versionDef = definicion.version ?? definicion.version_plantilla
-  if (meta.version !== undefined && meta.version !== null) {
-    if (versionDef === undefined || versionDef === null) return false
-    if (Number(versionDef) !== Number(meta.version)) return false
+
+  // 3. Verificar versión histórica exacta
+  const verMeta = Number(meta.version)
+  const verDefRaw =
+    definicion.referencia_plantilla?.version ??
+    definicion.version ??
+    definicion.version_plantilla
+  const verDef = Number(verDefRaw)
+  if (
+    meta.version === undefined ||
+    meta.version === null ||
+    !Number.isInteger(verMeta) ||
+    verDefRaw === undefined ||
+    verDefRaw === null ||
+    !Number.isInteger(verDef) ||
+    verDef !== verMeta
+  ) {
+    return false
   }
+
+  // 4. Verificar tipo de entidad compatible
+  const tipoDef = definicion.clave_tipo ?? definicion.clave ?? definicion.tipo_entidad
+  if (
+    claveEsperada &&
+    tipoDef !== undefined &&
+    tipoDef !== null &&
+    String(tipoDef).trim() !== '' &&
+    String(tipoDef).trim() !== String(claveEsperada).trim()
+  ) {
+    return false
+  }
+
   return true
 }
 
-// Durante el alta únicamente se envía EQUIPO_5 (con id y version) o CATALOGO_LOCAL.
+// Durante el alta únicamente se envía EQUIPO_5 (con id y version explícitos) o CATALOGO_LOCAL.
 // SIN_REFERENCIA es exclusivo de respuestas de consulta y nunca se envía en POST.
-function extraerReferenciaAlta(tipo) {
-  if (!tipo) return { origen: 'CATALOGO_LOCAL' }
-  const ref = tipo.referencia_plantilla
-  if (ref && ref.origen === 'EQUIPO_5' && ref.id !== undefined) {
+function validarReferenciaAlta(definicion) {
+  if (!definicion || typeof definicion !== 'object') {
     return {
-      origen: 'EQUIPO_5',
-      id: ref.id,
-      ...(ref.version !== undefined && ref.version !== null ? { version: ref.version } : {}),
+      valida: false,
+      error: 'No se encontró una definición válida para el tipo de entidad seleccionado.',
     }
   }
-  if (tipo.origen_plantilla === 'EQUIPO_5') {
-    const id = tipo.id ?? tipo.id_plantilla ?? tipo.plantilla_id ?? tipo.clave
-    const version = tipo.version ?? tipo.version_plantilla
+
+  if (!tieneCamposValidos(definicion)) {
     return {
-      origen: 'EQUIPO_5',
-      id,
-      ...(version !== undefined && version !== null ? { version } : {}),
+      valida: false,
+      error: 'La definición de campos del tipo seleccionado es inválida o está vacía.',
     }
   }
-  return { origen: 'CATALOGO_LOCAL' }
+
+  const ref = definicion.referencia_plantilla
+  const origen = ref?.origen ?? definicion.origen_plantilla ?? 'CATALOGO_LOCAL'
+
+  if (origen === 'EQUIPO_5') {
+    const idRaw =
+      ref?.id ??
+      definicion.id_plantilla ??
+      definicion.plantilla_id ??
+      (ref ? undefined : definicion.id)
+    const versionRaw =
+      ref?.version ??
+      definicion.version ??
+      definicion.version_plantilla
+
+    const idValido =
+      idRaw !== undefined &&
+      idRaw !== null &&
+      String(idRaw).trim() !== ''
+    const versionNum = Number(versionRaw)
+    const versionValida =
+      versionRaw !== undefined &&
+      versionRaw !== null &&
+      versionRaw !== '' &&
+      Number.isInteger(versionNum) &&
+      versionNum > 0
+
+    if (!idValido || !versionValida) {
+      return {
+        valida: false,
+        error:
+          'La plantilla de Equipo 5 no incluye un identificador o versión válidos. Se bloquea el registro para evitar inconsistencias.',
+      }
+    }
+
+    return {
+      valida: true,
+      referencia: {
+        origen: 'EQUIPO_5',
+        id: typeof idRaw === 'number' ? idRaw : String(idRaw).trim(),
+        version: versionNum,
+      },
+    }
+  }
+
+  if (origen === 'CATALOGO_LOCAL') {
+    return {
+      valida: true,
+      referencia: { origen: 'CATALOGO_LOCAL' },
+    }
+  }
+
+  return {
+    valida: false,
+    error: `El origen de plantilla "${origen}" no está permitido para registrar nuevas evidencias.`,
+  }
 }
 
 export default function FormularioEvidencia({
   tipos,
   idCaso,
   caso = null,
+  idCapturista = null,
   evidencia,
   onRecargarTipos,
   onGuardado,
@@ -392,11 +547,16 @@ export default function FormularioEvidencia({
     [evidencia],
   )
 
+  const validacionAlta = useMemo(() => {
+    if (editando || !tipoVigente) return { valida: true, referencia: null, error: '' }
+    return validarReferenciaAlta(tipoVigente)
+  }, [editando, tipoVigente])
+
   const { definicionActiva, errorPlantillaHistorica, esSinReferencia } = useMemo(() => {
     if (!editando) {
       return {
-        definicionActiva: tipoVigente ?? null,
-        errorPlantillaHistorica: '',
+        definicionActiva: validacionAlta.valida ? tipoVigente ?? null : null,
+        errorPlantillaHistorica: validacionAlta.valida ? '' : validacionAlta.error,
         esSinReferencia: false,
       }
     }
@@ -412,58 +572,89 @@ export default function FormularioEvidencia({
       }
     }
 
+    if (
+      !metaPlantilla ||
+      typeof metaPlantilla !== 'object' ||
+      !ORIGENES_CONSULTA_VALIDOS.has(metaPlantilla.origen)
+    ) {
+      return {
+        definicionActiva: null,
+        errorPlantillaHistorica:
+          'Los metadatos de referencia de plantilla de esta evidencia están incompletos o tienen un origen desconocido. Edición bloqueada.',
+        esSinReferencia: false,
+      }
+    }
+
     const historica = normalizarDefinicionObjeto(
       evidencia?.definicion_plantilla ?? evidencia?.plantilla_historica,
       metaPlantilla,
     )
 
-    // Origen EQUIPO_5: exige identidad y versión históricas exactas
-    if (metaPlantilla?.origen === 'EQUIPO_5') {
-      if (historica && Array.isArray(historica.campos)) {
-        if (!coincidePlantillaExacta(historica, metaPlantilla)) {
-          return {
-            definicionActiva: null,
-            errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada.`,
-            esSinReferencia: false,
-          }
-        }
-        return { definicionActiva: historica, errorPlantillaHistorica: '', esSinReferencia: false }
-      }
-
-      const refVigente = tipoVigente?.referencia_plantilla
-      const vigenteEsMismaVersion =
-        (refVigente?.origen === 'EQUIPO_5' &&
-          String(refVigente.id) === String(metaPlantilla.id) &&
-          Number(refVigente.version) === Number(metaPlantilla.version)) ||
-        (tipoVigente?.origen_plantilla === 'EQUIPO_5' &&
-          coincidePlantillaExacta(tipoVigente, metaPlantilla))
-
-      if (!vigenteEsMismaVersion) {
+    // Origen EQUIPO_5: exige definición histórica explícita y coincidencia exacta de origen, ID, versión, tipo y campos
+    if (metaPlantilla.origen === 'EQUIPO_5') {
+      if (!historica || !coincidePlantillaExacta(historica, metaPlantilla, evidencia?.tipo?.clave)) {
         return {
           definicionActiva: null,
-          errorPlantillaHistorica: `No está disponible la definición histórica exacta de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar sobrescribir atributos con otra versión.`,
+          errorPlantillaHistorica: `No está disponible una definición histórica válida y coincidente con la plantilla "${metaPlantilla.id ?? '?'}" (v${metaPlantilla.version ?? '?'}). Edición bloqueada.`,
           esSinReferencia: false,
         }
       }
-
-      return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '', esSinReferencia: false }
+      return { definicionActiva: historica, errorPlantillaHistorica: '', esSinReferencia: false }
     }
 
-    // Origen CATALOGO_LOCAL o SIN_REFERENCIA: utiliza definicion_plantilla si existe o la definición local aplicable
-    const sinRef = metaPlantilla?.origen === 'SIN_REFERENCIA'
+    // Origen CATALOGO_LOCAL o SIN_REFERENCIA: nunca usar tipoVigente si este proviene de EQUIPO_5
+    const sinRef = metaPlantilla.origen === 'SIN_REFERENCIA'
+
+    if (historica) {
+      const origenHist =
+        historica.referencia_plantilla?.origen ??
+        historica.origen_plantilla ??
+        historica.origen
+      const tipoHist = historica.clave_tipo ?? historica.clave ?? historica.tipo_entidad
+      const tipoCompatible =
+        !tipoHist || !evidencia?.tipo?.clave || String(tipoHist) === String(evidencia.tipo.clave)
+
+      if (!tieneCamposValidos(historica) || origenHist === 'EQUIPO_5' || !tipoCompatible) {
+        return {
+          definicionActiva: null,
+          errorPlantillaHistorica:
+            'La definición local recibida para esta evidencia no es compatible con su origen histórico. Edición bloqueada.',
+          esSinReferencia: sinRef,
+        }
+      }
+
+      return {
+        definicionActiva: historica,
+        errorPlantillaHistorica: '',
+        esSinReferencia: sinRef,
+      }
+    }
+
+    if (esDefinicionLocalPura(tipoVigente)) {
+      return {
+        definicionActiva: tipoVigente,
+        errorPlantillaHistorica: '',
+        esSinReferencia: sinRef,
+      }
+    }
+
     return {
-      definicionActiva: historica || tipoVigente || null,
-      errorPlantillaHistorica: '',
+      definicionActiva: null,
+      errorPlantillaHistorica:
+        'No está disponible la definición local de campos para este tipo de entidad (el tipo activo en catálogo proviene de Equipo 5). Edición bloqueada para preservar los atributos históricos.',
       esSinReferencia: sinRef,
     }
-  }, [editando, evidencia, tipoVigente, clave, metaPlantilla])
+  }, [editando, evidencia, tipoVigente, metaPlantilla, validacionAlta])
 
   const camposOrdenados = useMemo(
     () => ordenarCampos(definicionActiva?.campos ?? []),
     [definicionActiva],
   )
 
-  const contextoCaso = useMemo(() => ({ idCaso, caso }), [idCaso, caso])
+  const contextoCaso = useMemo(
+    () => ({ idCaso, caso, idCapturista }),
+    [idCaso, caso, idCapturista],
+  )
 
   const [valores, setValores] = useState(() =>
     construirValoresIniciales(camposOrdenados, evidencia?.atributos, editando, contextoCaso),
@@ -476,7 +667,9 @@ export default function FormularioEvidencia({
   const [archivo, setArchivo] = useState(null)
   const [motivo, setMotivo] = useState('')
   const [error, setError] = useState('')
+  const [errorPlantillaBloqueada, setErrorPlantillaBloqueada] = useState('')
   const [conflictoPlantilla, setConflictoPlantilla] = useState(false)
+  const [plantillaNoDisponible, setPlantillaNoDisponible] = useState(false)
   const [recargandoTipos, setRecargandoTipos] = useState(false)
   const [guardando, setGuardando] = useState(false)
 
@@ -492,6 +685,8 @@ export default function FormularioEvidencia({
       )
       setCamposTocados(new Set())
       setConflictoPlantilla(false)
+      setPlantillaNoDisponible(false)
+      setError('')
     }
   }, [editando, tipoVigente, contextoCaso])
 
@@ -518,10 +713,11 @@ export default function FormularioEvidencia({
     try {
       await onRecargarTipos()
       setConflictoPlantilla(false)
+      setPlantillaNoDisponible(false)
       setError('')
-      avisar('Plantilla actualizada con la versión vigente')
+      avisar('Catálogo de plantillas actualizado con la versión vigente')
     } catch (e) {
-      setError(e.message)
+      setError(e.detail?.mensaje || e.message)
     } finally {
       setRecargandoTipos(false)
     }
@@ -529,9 +725,22 @@ export default function FormularioEvidencia({
 
   async function guardar(e) {
     e.preventDefault()
-    if (errorPlantillaHistorica || !definicionActiva) return
+    const bloqueoActivo = errorPlantillaBloqueada || errorPlantillaHistorica
+    if (bloqueoActivo || !definicionActiva) return
+
+    let referenciaAlta = null
+    if (!editando) {
+      const checkAlta = validarReferenciaAlta(definicionActiva)
+      if (!checkAlta.valida) {
+        setError(checkAlta.error)
+        return
+      }
+      referenciaAlta = checkAlta.referencia
+    }
+
     setError('')
     setConflictoPlantilla(false)
+    setPlantillaNoDisponible(false)
 
     // Si se edita y no se tocó ningún campo dinámico, se omite "atributos" en el PUT
     const incluirAtributos = !editando || camposTocados.size > 0
@@ -546,6 +755,9 @@ export default function FormularioEvidencia({
       }
 
       for (const campo of camposOrdenados) {
+        const claveCampo = String(campo.nombre || '').toLowerCase()
+        if (CAMPOS_SERVIDOR_OMITIR.has(claveCampo)) continue
+
         const soloLectura = esCampoSoloLectura(campo)
         const oculto = esCampoOculto(campo)
 
@@ -556,7 +768,7 @@ export default function FormularioEvidencia({
 
         const raw = valores[campo.nombre]
 
-        // En alta, los campos institucionales ocultos/solo lectura solo se envían si tienen valor inicial definido
+        // En alta, los campos institucionales de contexto ocultos/solo lectura se envían solo si tienen valor resuelto
         if (!editando && (soloLectura || oculto)) {
           if (esCampoMultiple(campo)) {
             const listaPreset = (Array.isArray(raw) ? raw : [])
@@ -624,7 +836,7 @@ export default function FormularioEvidencia({
         const payloadAlta = {
           ...cuerpoBase,
           clave_tipo: clave,
-          referencia_plantilla: extraerReferenciaAlta(definicionActiva),
+          referencia_plantilla: referenciaAlta,
         }
         guardada = await api.crearEvidencia(idCaso, payloadAlta)
         if (archivo) {
@@ -640,14 +852,27 @@ export default function FormularioEvidencia({
       }
       onGuardado(guardada)
     } catch (err) {
-      if (err?.status === 409 || err?.estado === 409) {
+      const detail = err?.detail && typeof err.detail === 'object' ? err.detail : {}
+      const codigo = detail.codigo || err?.codigo || ''
+      const mensajeDetalle = detail.mensaje || err?.message || 'Error al procesar la solicitud.'
+      const versionVigente = detail.version_vigente ?? err?.version_vigente
+
+      if (codigo === 'PLANTILLA_VERSION_CONFLICTO') {
         setConflictoPlantilla(true)
-        setError(
-          err.message ||
-            'La versión de la plantilla cambió mientras completabas el formulario. Recarga la plantilla para continuar sin perder consistencia.',
+        const infoVersion =
+          versionVigente !== undefined && versionVigente !== null
+            ? ` (versión vigente: v${versionVigente})`
+            : ''
+        setError(`${mensajeDetalle}${infoVersion}. Recarga la plantilla para continuar.`)
+      } else if (codigo === 'PLANTILLA_NO_DISPONIBLE') {
+        setPlantillaNoDisponible(true)
+        setError(mensajeDetalle)
+      } else if (codigo === 'PLANTILLA_HISTORICA_NO_DISPONIBLE') {
+        setErrorPlantillaBloqueada(
+          `${mensajeDetalle} La edición se ha bloqueado porque la definición histórica exacta no está disponible.`,
         )
       } else {
-        setError(err.message)
+        setError(mensajeDetalle)
       }
     } finally {
       setGuardando(false)
@@ -684,6 +909,7 @@ export default function FormularioEvidencia({
   const refMostrar =
     metaPlantilla ||
     definicionActiva?.referencia_plantilla
+  const bloqueoPlantilla = errorPlantillaBloqueada || errorPlantillaHistorica
 
   return (
     <Modal
@@ -695,13 +921,39 @@ export default function FormularioEvidencia({
       }
       onCerrar={onCerrar}
     >
-      {errorPlantillaHistorica ? (
+      {bloqueoPlantilla ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-amber-800 bg-amber-950/60 p-4 text-sm text-amber-200">
-            <p className="font-semibold">Edición bloqueada por compatibilidad de plantilla</p>
-            <p className="mt-1 text-xs text-amber-300/90">{errorPlantillaHistorica}</p>
+            <p className="font-semibold">
+              {editando
+                ? 'Edición bloqueada por compatibilidad de plantilla'
+                : 'Registro bloqueado por metadatos de plantilla incompletos'}
+            </p>
+            <p className="mt-1 text-xs text-amber-300/90">{bloqueoPlantilla}</p>
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {!editando && (
+              <Boton
+                variante="secundario"
+                onClick={() => {
+                  setClave(null)
+                  setValores({})
+                  setCamposTocados(new Set())
+                  setError('')
+                }}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Elegir otro tipo
+              </Boton>
+            )}
+            {!editando && onRecargarTipos && (
+              <Boton
+                variante="secundario"
+                cargando={recargandoTipos}
+                onClick={manejarRecargaPlantilla}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Recargar catálogo
+              </Boton>
+            )}
             <Boton variante="secundario" onClick={onCerrar}>
               Cerrar
             </Boton>
@@ -723,7 +975,14 @@ export default function FormularioEvidencia({
               {!editando && (
                 <button
                   type="button"
-                  onClick={() => (setClave(null), setValores({}), setCamposTocados(new Set()), setConflictoPlantilla(false))}
+                  onClick={() => (
+                    setClave(null),
+                    setValores({}),
+                    setCamposTocados(new Set()),
+                    setConflictoPlantilla(false),
+                    setPlantillaNoDisponible(false),
+                    setError('')
+                  )}
                   className="flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-400"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" /> Cambiar tipo
@@ -841,7 +1100,7 @@ export default function FormularioEvidencia({
 
           {conflictoPlantilla && onRecargarTipos && (
             <div className="flex items-center justify-between rounded-md border border-amber-800/80 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
-              <span>La definición de la plantilla cambió antes de guardar.</span>
+              <span>La versión de la plantilla cambió antes de guardar.</span>
               <Boton
                 type="button"
                 variante="secundario"
@@ -849,6 +1108,20 @@ export default function FormularioEvidencia({
                 onClick={manejarRecargaPlantilla}
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Recargar plantilla
+              </Boton>
+            </div>
+          )}
+
+          {plantillaNoDisponible && onRecargarTipos && (
+            <div className="flex items-center justify-between rounded-md border border-rose-800/80 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+              <span>La plantilla solicitada no está disponible temporalmente.</span>
+              <Boton
+                type="button"
+                variante="secundario"
+                cargando={recargandoTipos}
+                onClick={manejarRecargaPlantilla}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reintentar catálogo
               </Boton>
             </div>
           )}
