@@ -137,3 +137,8 @@ No se modifica código fuente, migración SQL ni archivos de otros equipos.
 El commit 4b8f0a2 sincroniza la descripción de PATCH /relaciones/{id_relacion}/baja con el acuerdo H24-05. Se conservan rutas, métodos, operationId, parámetros, esquemas y seguridad; solo cambian info.version y esa descripción. No habilita E10 ni modifica SQL. La versión histórica v1.3.0 permanece en Git.
 
 El commit db793cd añade backend/tests/capturista/test_contrato_openapi.py, que lee directamente este contrato oficial desde docs/04_integracion (sin copia JSON). Conserva comprobaciones de respuesta y encabezado documentado, exige códigos esperados, añade montaje único y baja histórica. Requiere incluir docs/04_integracion/openapi_eq04.json en el entorno central de pruebas y jsonschema. No se ha ejecutado pytest ni se ha validado formalmente el contrato OpenAPI 3.1 completo. La prueba de encabezado es documental, no verifica CORS ni descarga efectiva. Mantener copia y prueba antiguas hasta limpieza coordinada.
+
+
+### Homologación de infraestructura J15 (T24 v0.9)
+
+bdec9dc: la prueba contractual usa ruta_repo() de Juan para localizar el documento oficial desde host o /repo con UDINT_RAIZ_REPO; requiere la migración central en raíz. Se añaden comprobaciones de descarga binaria, hash real, rutas adicionales y exposición CORS mediante /health. Cinco funciones previstas, no ejecutadas. Solicitud de montaje de recursos de solo lectura enviada a E1 por Héctor; pendiente respuesta. No se modifica OpenAPI v1.3.1 ni SQL. La validación formal del documento sigue pendiente.
