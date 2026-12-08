@@ -26,7 +26,7 @@ import {
   claseInput,
 } from '../components/ui.jsx'
 import { fechaHora } from '../lib/formato.js'
-import { rolActual } from '../lib/sesion.js'
+import { rolActual, suscribirCambioSesion, usuarioActual } from '../lib/sesion.js'
 import { TIPOS_MONO, estiloTipo } from '../lib/tipos.js'
 
 const POR_PAGINA = 15
@@ -65,18 +65,34 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
   const [nueva, setNueva] = useState(false)
   const [error, setError] = useState('')
   const [recarga, setRecarga] = useState(0)
+  const [versionSesion, setVersionSesion] = useState(0)
   const q = usarDemora(filtros.q)
 
   const casoReqRef = useRef(0)
   const metaReqRef = useRef(0)
   const paginaReqRef = useRef(0)
 
-  const rolGeneral = rolActual(perfilInstitucional)
-  const idCapturistaContexto =
-    perfilInstitucional?.id_usuario ??
-    perfilInstitucional?.id_capturista ??
-    perfilInstitucional?.usuario?.id_usuario ??
+  useEffect(() => {
+    return suscribirCambioSesion(() => setVersionSesion((n) => n + 1))
+  }, [])
+
+  const perfilEfectivo = useMemo(
+    () => perfilInstitucional || usuarioActual(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [perfilInstitucional, versionSesion],
+  )
+
+  const rolGeneral = rolActual(perfilEfectivo)
+  const idCapturistaRaw =
+    perfilEfectivo?.id_usuario ??
+    perfilEfectivo?.id_capturista ??
+    perfilEfectivo?.usuario?.id_usuario ??
     null
+  const idCapturistaContexto =
+    typeof idCapturistaRaw === 'number' && Number.isInteger(idCapturistaRaw) && idCapturistaRaw > 0
+      ? idCapturistaRaw
+      : null
+
   const esAdmin = rolGeneral === 'ADMINISTRADOR'
   const esCapturistaAutorizado =
     rolGeneral === 'CAPTURISTA' && Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
