@@ -1,5 +1,8 @@
 # Equipo 4: Módulo Capturista de Evidencias (UDINT)
 
+
+> **Rama definitiva de entrega:** [demo-equipo4](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/tree/demo-equipo4). Esta es la rama que debe consultar el evaluador para el código ejecutable, documentación final y [historial de aportaciones](https://github.com/gatalicto/UDINT-Equipo04-Modulo-Capturista/commits/demo-equipo4/). Las demás ramas son antecedentes de desarrollo; no equivalen a esta entrega. No se afirma fusión final al repositorio central ni creación de etiqueta v1.0.
+
 **Universidad Politécnica de San Luis Potosí (UPSLP)**  
 **Materia:** Ingeniería de Software II · **Docente:** Mtro. Rafael Llamas C.  
 **Estado:** entrega documental final · 8 de diciembre de 2026.
@@ -33,6 +36,8 @@ El Equipo 4 gestiona evidencias OSINT estructuradas de expedientes autorizados. 
 
 | Documento | Ubicación |
 |---|---|
+| T02 — Minuta de dudas | [Minuta v0.5](../07_gestion/Minuta_de_dudas_y_decisiones_T02_v0.5.md) |
+| T24 — Relaciones y etiquetas | [Notas y cierre RF-04.06](../04_integracion/NOTAS_TAREA24_RF0406.md) |
 | Alcance | [v0.6](../01_alcance/01_Alcance_y_Delimitacion_v0.6.md) |
 | Requerimientos | [RF e historias](../02_requerimientos/06_Requerimientos_e_Historias_de_Usuario.md) |
 | Catálogo | [v0.5](../02_requerimientos/catalogo_de_tipos_de_entidades_v0.5.md) |
