@@ -37,10 +37,12 @@ ADMINISTRADOR tiene alcance global; CAPTURISTA requiere asignación activa, con 
 | Compatibilidad E5 | [Configuración del adaptador](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md) |
 | Plan de pruebas | [Plan v0.5](docs/05_pruebas/plan_de_pruebas_v0.5.md) |
 | Resultados | [Reporte final de pruebas](docs/05_pruebas/04_Reporte_de_Pruebas.md) |
+| Manual técnico | [PDF definitivo](docs/06_manuales/Manual_Tecnico_Equipo04_Final.pdf) |
+| Manual de usuario | [PDF definitivo](docs/06_manuales/Manual_Usuario_Equipo04_Final.pdf) |
 | Gestión | [Documentos de gestión](docs/07_gestion/) |
 | Equipo y responsabilidades | [Índice del Equipo 4](docs/Equipo04/README.md) |
 
-Los manuales técnico y de usuario se entregan en PDF por separado. Los documentos anteriores se conservan como antecedentes; los resultados de ejecución vigentes están en el reporte final.
+Los manuales definitivos están disponibles en el repositorio y se entregan también en PDF. Los documentos anteriores se conservan como antecedentes; los resultados de ejecución vigentes están en el reporte final.
 
 ## Ejecución y demostración
 
