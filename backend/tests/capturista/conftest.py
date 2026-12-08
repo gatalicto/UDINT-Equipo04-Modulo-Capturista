@@ -1,13 +1,22 @@
-"""Configuración de pruebas: SQLite en memoria y almacenamiento temporal.
+"""Fixtures del Módulo Capturista (Equipo 4): cliente, crear, sesion_bd.
 
-Las variables se definen antes de importar la aplicación porque la
-configuración se lee al iniciar.
+Por defecto usan SQLite en memoria. Para correrlas contra un PostgreSQL
+aislado con las migraciones reales del repositorio:
+
+    EQ04_TEST_POSTGRES_URL=postgresql+psycopg://usuario:clave@host:5432/postgres \
+        python -m pytest tests/capturista
+
+Se crea una base temporal (udint_eq04_test_<pid>), se aplican las
+migraciones en el orden del docker-compose (sin la semilla) y se borra al
+terminar. Cada prueba corre dentro de una transacción que se revierte.
 """
 
 import hashlib
 import os
-from datetime import datetime, timezone
+import re
 import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ["JWT_SECRETO"] = "secreto-de-pruebas-de-al-menos-32-bytes"
@@ -17,20 +26,18 @@ os.environ["PLANTILLAS_URL"] = ""
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, event, text  # noqa: E402
+from sqlalchemy.dialects.postgresql import INET, JSONB  # noqa: E402
+from sqlalchemy.ext.compiler import compiles  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.capturista.catalogo import tipos_de_migracion  # noqa: E402
-from app.capturista.config import config  # noqa: E402
-from app.capturista.database import Base, get_db  # noqa: E402
+from app.services.evidencias_catalogo import tipos_de_migracion  # noqa: E402
+from app.services.evidencias_config import config  # noqa: E402
+from app.database import Base, get_db  # noqa: E402
 from app import auth_jwt  # noqa: E402
 from app.main import app  # noqa: E402
-from app.capturista.models import (
-    AsignacionCaso,
-    Caso,
-    TipoEntidad,
-    Usuario,
-)  # noqa: E402
+from app.models import AsignacionCaso, Caso  # noqa: E402
+from app.models_evidencias import TipoEntidad  # noqa: E402
 
 # La configuración se lee al importar la app; si otro archivo de pruebas la
 # importó antes, se fija aquí para que estas pruebas no dependan del orden.
@@ -51,42 +58,181 @@ API_KEY_DEV = {"X-API-Key": auth_jwt.DEV_SERVICE_API_KEY}
 CLAVE_EQ9 = "clave-ficticia-eq9-pruebas"
 CLAVE_OTRO_ALCANCE = "clave-ficticia-reportes"
 CLAVE_INACTIVA = "clave-ficticia-inactiva"
+CLAVES = [
+    (CLAVE_EQ9, "evidencias:leer", True),
+    (CLAVE_OTRO_ALCANCE, "reportes:leer", True),
+    (CLAVE_INACTIVA, "evidencias:leer", False),
+]
+
+# Usuarios ficticios: (id, usuario, nombre, rol general del Eq. 2)
+USUARIOS = [
+    (1, "admin_eq04", "Administrador Ficticio", "ADMINISTRADOR"),
+    (2, "capturista_eq04", "Capturista Ficticio", "CAPTURISTA"),
+    (3, "capturista2_eq04", "Otro Capturista Ficticio", "CAPTURISTA"),
+    (4, "investigador_eq04", "Investigador Ficticio", "CAPTURISTA"),
+    (9, "consultor_eq04", "Consultor Ficticio", "CONSULTOR"),
+]
+
+# (id_caso, folio, título, estatus, usuarios asignados)
+CASOS = [
+    (1, "UDINT-2026-0001", "Fraude con boletos falsos", "EN INVESTIGACION", [2, 4]),
+    (2, "UDINT-2026-0002", "Suplantación de tienda", "ABIERTO", [2]),
+    (3, "UDINT-2026-0003", "Caso de otro capturista", "ABIERTO", [3]),
+    (4, "UDINT-2026-0004", "Caso cerrado", "CERRADO", [2]),
+    (5, "UDINT-2026-0005", "Caso en pausa", "EN PAUSA", [2]),
+]
+
+URL_POSTGRES = os.getenv("EQ04_TEST_POSTGRES_URL")
+RAIZ_REPO = Path(__file__).resolve().parents[3]
 
 
-def _credenciales_servicio(engine):
-    with engine.begin() as con:
-        con.execute(text("""
-                CREATE TABLE credenciales_servicio (
-                    id_credencial INTEGER PRIMARY KEY,
-                    nombre TEXT, alcance TEXT, activa BOOLEAN,
-                    hash_clave TEXT, expira_en TIMESTAMP
-                )
-                """))
-        for i, (clave, alcance, activa) in enumerate(
-            [
-                (CLAVE_EQ9, "evidencias:leer", True),
-                (CLAVE_OTRO_ALCANCE, "reportes:leer", True),
-                (CLAVE_INACTIVA, "evidencias:leer", False),
-            ],
-            start=1,
-        ):
-            con.execute(
-                text(
-                    "INSERT INTO credenciales_servicio VALUES "
-                    "(:i, :n, :a, :act, :h, NULL)"
-                ),
+# Tipos de PostgreSQL de los modelos centrales, compilados para SQLite
+@compiles(JSONB, "sqlite")
+def _jsonb_sqlite(element, compiler, **kw):
+    return "JSON"
+
+
+@compiles(INET, "sqlite")
+def _inet_sqlite(element, compiler, **kw):
+    return "VARCHAR(45)"
+
+
+# ---------------------------------------------------------------------------
+# Datos de prueba comunes a SQLite y PostgreSQL
+# ---------------------------------------------------------------------------
+def _sembrar(db, postgres: bool) -> None:
+    if postgres:
+        for id_usuario, usuario, nombre, rol in USUARIOS:
+            db.execute(
+                text("""
+                    INSERT INTO usuarios (id_usuario, usuario, nombre, correo,
+                                          password_hash, id_rol, activo)
+                    SELECT :id, :usuario, :nombre, :correo, 'SIN_ACCESO_PRUEBAS',
+                           r.id_rol, TRUE
+                    FROM roles r WHERE r.nombre = :rol
+                    ON CONFLICT (id_usuario) DO UPDATE SET nombre = EXCLUDED.nombre
+                    """),
                 {
-                    "i": i,
-                    "n": f"servicio-{i}",
-                    "a": alcance,
-                    "act": activa,
-                    "h": hashlib.sha256(clave.encode()).hexdigest(),
+                    "id": id_usuario,
+                    "usuario": usuario,
+                    "nombre": nombre,
+                    "correo": f"{usuario}@ejemplo.invalid",
+                    "rol": rol,
                 },
             )
+    else:
+        for tipo in tipos_de_migracion():
+            db.add(TipoEntidad(**tipo, activo=True))
+        for id_usuario, _, nombre, _ in USUARIOS:
+            db.execute(
+                text("INSERT INTO usuarios (id_usuario, nombre) VALUES (:i, :n)"),
+                {"i": id_usuario, "n": nombre},
+            )
+    for i, (clave, alcance, activa) in enumerate(CLAVES, start=1):
+        db.execute(
+            text(
+                "INSERT INTO credenciales_servicio (nombre, hash_clave, alcance, activa) "
+                "VALUES (:n, :h, :a, :act)"
+            ),
+            {
+                "n": f"servicio-prueba-eq04-{i}",
+                "h": hashlib.sha256(clave.encode()).hexdigest(),
+                "a": alcance,
+                "act": activa,
+            },
+        )
+    for id_caso, numero, titulo, estatus, usuarios in CASOS:
+        db.add(
+            Caso(
+                id_caso=id_caso,
+                numero_caso=numero,
+                titulo=titulo,
+                descripcion="Caso ficticio",
+                categoria_delito="Fraude Informático",
+                prioridad="ALTA",
+                estatus=estatus,
+                id_usuario_creador=1,
+            )
+        )
+        db.flush()
+        for id_usuario in usuarios:
+            db.add(
+                AsignacionCaso(
+                    id_caso=id_caso,
+                    id_usuario=id_usuario,
+                    rol_en_caso="INVESTIGADOR" if id_usuario == 4 else "CAPTURISTA",
+                    id_usuario_asigno=1,
+                    activo=True,
+                )
+            )
+    db.commit()
 
 
+# ---------------------------------------------------------------------------
+# PostgreSQL aislado (opcional)
+# ---------------------------------------------------------------------------
+def _migraciones_en_orden() -> list[Path]:
+    """Archivos SQL del docker-compose en su orden de montaje, sin la semilla."""
+    compose = (RAIZ_REPO / "docker-compose.yml").read_text(encoding="utf-8")
+    montajes = re.findall(
+        r"\./([^:\s]+\.sql):/docker-entrypoint-initdb\.d/([^:\s]+)", compose
+    )
+    return [
+        RAIZ_REPO / origen
+        for origen, destino in sorted(montajes, key=lambda m: m[1])
+        if "seed" not in origen.lower()
+    ]
+
+
+@pytest.fixture(scope="session")
+def motor_postgres():
+    if not URL_POSTGRES:
+        yield None
+        return
+    from sqlalchemy.engine import make_url
+
+    nombre = f"udint_eq04_test_{os.getpid()}"
+    admin = create_engine(URL_POSTGRES, isolation_level="AUTOCOMMIT")
+    with admin.connect() as con:
+        con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}"'))
+        con.execute(text(f'CREATE DATABASE "{nombre}"'))
+    motor = create_engine(make_url(URL_POSTGRES).set(database=nombre))
+    crudo = motor.raw_connection()
+    try:
+        with crudo.cursor() as cur:
+            for archivo in _migraciones_en_orden():
+                cur.execute(archivo.read_text(encoding="utf-8"))
+        crudo.commit()
+    finally:
+        crudo.close()
+    yield motor
+    motor.dispose()
+    with admin.connect() as con:
+        con.execute(text(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)'))
+    admin.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Fixtures públicas: sesion_bd, cliente, crear
+# ---------------------------------------------------------------------------
 @pytest.fixture()
-def sesion_bd():
+def sesion_bd(motor_postgres):
+    """Fábrica de sesiones aislada por prueba (``with sesion_bd() as db``)."""
+    if motor_postgres is not None:
+        conexion = motor_postgres.connect()
+        transaccion = conexion.begin()
+        Sesion = sessionmaker(
+            bind=conexion,
+            autoflush=False,
+            join_transaction_mode="create_savepoint",
+        )
+        with Sesion() as db:
+            _sembrar(db, postgres=True)
+        yield Sesion
+        transaccion.rollback()
+        conexion.close()
+        return
+
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
@@ -99,48 +245,21 @@ def sesion_bd():
         ),
     )
     Base.metadata.create_all(bind=engine)
-    _credenciales_servicio(engine)
+    with engine.begin() as con:
+        # Tablas del Eq. 2 que no tienen modelo ORM en el central
+        con.execute(
+            text("CREATE TABLE usuarios (id_usuario INTEGER PRIMARY KEY, nombre TEXT)")
+        )
+        con.execute(text("""
+                CREATE TABLE credenciales_servicio (
+                    id_credencial INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nombre TEXT, alcance TEXT, activa BOOLEAN,
+                    hash_clave TEXT, expira_en TIMESTAMP
+                )
+                """))
     Sesion = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     with Sesion() as db:
-        for tipo in tipos_de_migracion():
-            db.add(TipoEntidad(**tipo, activo=True))
-        for id_usuario in (1, 2, 3, 4, 9):
-            db.add(Usuario(id_usuario=id_usuario))
-        casos = [
-            (
-                "UDINT-2026-0001",
-                "Fraude con boletos falsos",
-                "EN INVESTIGACION",
-                [2, 4],
-            ),
-            ("UDINT-2026-0002", "Suplantación de tienda", "ABIERTO", [2]),
-            ("UDINT-2026-0003", "Caso de otro capturista", "ABIERTO", [3]),
-            ("UDINT-2026-0004", "Caso cerrado", "CERRADO", [2]),
-            ("UDINT-2026-0005", "Caso en pausa", "EN PAUSA", [2]),
-        ]
-        for numero, titulo, estatus, usuarios in casos:
-            caso = Caso(
-                numero_caso=numero,
-                titulo=titulo,
-                descripcion="Caso ficticio",
-                categoria_delito="Fraude Informático",
-                prioridad="ALTA",
-                estatus=estatus,
-                id_usuario_creador=1,
-            )
-            db.add(caso)
-            db.flush()
-            for id_usuario in usuarios:
-                db.add(
-                    AsignacionCaso(
-                        id_caso=caso.id_caso,
-                        id_usuario=id_usuario,
-                        rol_en_caso="INVESTIGADOR" if id_usuario == 4 else "CAPTURISTA",
-                        id_usuario_asigno=1,
-                        activo=True,
-                    )
-                )
-        db.commit()
+        _sembrar(db, postgres=False)
     yield Sesion
     engine.dispose()
 

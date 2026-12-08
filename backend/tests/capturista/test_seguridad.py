@@ -2,7 +2,7 @@
 
 import time
 
-from app.capturista.seguridad import crear_jwt
+from app.services.evidencias_seguridad import crear_jwt
 from capturista.conftest import (
     CLAVE_EQ9,
     CLAVE_INACTIVA,
@@ -179,7 +179,7 @@ def test_api_key_solo_lista_y_detalle_de_evidencias(cliente, crear):
 
 
 def test_consultor_sin_acceso_aunque_tenga_asignacion(cliente, sesion_bd):
-    from app.capturista.models import AsignacionCaso
+    from app.models import AsignacionCaso
 
     with sesion_bd() as db:
         db.add(
@@ -239,7 +239,7 @@ BASE = "/api/v1/capturista"
 
 
 def test_api_key_vacia_o_invalida_no_da_acceso(cliente, jwt_obligatorio):
-    from app.capturista.seguridad import crear_jwt
+    from app.services.evidencias_seguridad import crear_jwt
 
     token = {
         "Authorization": "Bearer "
@@ -258,8 +258,8 @@ def test_api_key_valida_solo_lista_y_detalle(cliente, crear, monkeypatch):
     import io
 
     from app import auth_jwt
-    from app.capturista.seguridad import crear_jwt
-    from app.capturista.semilla import png_demo
+    from app.services.evidencias_seguridad import crear_jwt
+    from app.services.evidencias_semilla import png_demo
 
     id_ev = crear("IMAGEN", {"titulo": "Captura ficticia"})
     otra = crear()
@@ -326,7 +326,7 @@ def test_api_key_valida_solo_lista_y_detalle(cliente, crear, monkeypatch):
 
 
 def test_api_key_valida_respeta_asignaciones(cliente, jwt_obligatorio):
-    from app.capturista.seguridad import crear_jwt
+    from app.services.evidencias_seguridad import crear_jwt
 
     otro = {
         "Authorization": "Bearer "
@@ -373,13 +373,13 @@ def test_funciones_de_permiso_rechazan_roles_no_compatibles(sesion_bd):
     import pytest
     from fastapi import HTTPException
 
-    from app.capturista.seguridad import (
+    from app.services.evidencias_seguridad import (
         UsuarioActual,
         puede_escribir,
         puede_leer,
         verificar_escritura,
     )
-    from app.capturista.models import Caso
+    from app.models import Caso
 
     with sesion_bd() as db:
         caso = db.get(Caso, 1)

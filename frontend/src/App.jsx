@@ -1,10 +1,13 @@
 import { BrowserRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import AdminPage from './modules/admin/AdminPage';
+import CapturistaPage from './modules/capturas/CapturistaPage';
+import EvidenciasPage from './modules/capturista/CapturistaPage'; // Equipo 4
 import ConsultorPage from './modules/consultor/ConsultorPage';
 import HerramientasPage from './modules/herramientas/HerramientasPage';
 import ReportesPage from './modules/reportes/ReportesPage';
 import IaPage from './modules/ia/IaPage';
-import CapturistaPage from './modules/capturista/CapturistaPage';
+import LoginPage from './modules/login/LoginPage';
+import AlexaPage from './modules/alexa/AlexaPage';
 
 const ModuloPendiente = ({ equipo, titulo }) => (
   <div className="max-w-4xl mx-auto mt-10 p-6 bg-slate-900 border border-slate-800 rounded-lg text-slate-200">
@@ -37,6 +40,9 @@ function NavbarGlobal() {
           <NavLink to="/capturista" className={linkClass}>
             Capturista
           </NavLink>
+          <NavLink to="/evidencias" className={linkClass}>
+            Evidencias
+          </NavLink>
           <NavLink to="/herramientas" className={linkClass}>
             Herramientas
           </NavLink>
@@ -48,6 +54,9 @@ function NavbarGlobal() {
           </NavLink>
           <NavLink to="/ia" className={linkClass}>
             Asistente IA
+          </NavLink>
+          <NavLink to="/alexa" className={linkClass}>
+            Alexa
           </NavLink>
           <NavLink to="/login" className={linkClass}>
             Login
@@ -70,15 +79,11 @@ export default function App() {
             <Route path="/herramientas" element={<HerramientasPage />} />
             <Route path="/reportes" element={<ReportesPage />} />
             <Route path="/capturista" element={<CapturistaPage />} />
+            <Route path="/evidencias" element={<EvidenciasPage />} />
             <Route path="/consultor" element={<ConsultorPage />} />
-            <Route
-              path="/ia"
-              element={<IaPage />}
-            />
-            <Route
-              path="/login"
-              element={<ModuloPendiente equipo="2" titulo="Autenticación y Control de Acceso" />}
-            />
+            <Route path="/ia" element={<IaPage />} />
+            <Route path="/alexa" element={<AlexaPage />} />
+            <Route path="/login" element={<LoginPage />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </main>

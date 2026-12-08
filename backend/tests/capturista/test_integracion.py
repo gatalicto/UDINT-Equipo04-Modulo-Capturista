@@ -2,7 +2,7 @@
 
 import io
 
-from app.capturista.semilla import png_demo
+from app.services.evidencias_semilla import png_demo
 from capturista.conftest import CAPTURISTA, ADMIN
 
 BASE = "/api/v1/capturista"
@@ -50,7 +50,7 @@ def test_estadisticas_con_formato_del_equipo_8(cliente, crear):
     capturista = body["data"]["por_capturista"][0]
     assert capturista == {
         "id_capturista": 2,
-        "nombre": "Usuario #2",
+        "nombre": "Capturista Ficticio",
         "capturas": 2,
         "archivos_sha256": 1,
     }
@@ -112,7 +112,7 @@ def test_resumen_solo_cuenta_relaciones_con_ambos_extremos_activos(cliente, crea
 def test_estadisticas_incluyen_a_quien_solo_cargo_archivos(cliente, crear):
     import io
 
-    from app.capturista.semilla import png_demo
+    from app.services.evidencias_semilla import png_demo
     from capturista.conftest import ADMIN
 
     id_ev = crear("IMAGEN", {"titulo": "Captura ficticia"})
@@ -131,7 +131,7 @@ def test_estadisticas_incluyen_a_quien_solo_cargo_archivos(cliente, crear):
 def test_estadisticas_validan_y_respetan_rango_de_fechas(cliente, crear):
     from datetime import datetime, timedelta
 
-    from app.capturista.config import config
+    from app.services.evidencias_config import config
     from capturista.conftest import ADMIN
 
     crear()
@@ -160,7 +160,7 @@ def test_resumen_no_cuenta_relaciones_con_evidencias_de_otro_caso(
     cliente, crear, sesion_bd
 ):
     from capturista.conftest import ADMIN
-    from app.capturista.models import RelacionEvidencia
+    from app.models_evidencias import RelacionEvidencia
 
     propia = crear()
     ajena = crear(caso=2)  # el usuario 2 también captura en el caso 2
@@ -179,10 +179,18 @@ def test_resumen_no_cuenta_relaciones_con_evidencias_de_otro_caso(
     assert resumen["total_relaciones"] == 0
 
 
-def test_estadisticas_usan_nombre_de_usuario_o_respaldo(cliente, crear):
+def test_estadisticas_usan_nombre_de_usuario_o_respaldo(cliente, crear, sesion_bd):
+    from sqlalchemy import text
+
     from capturista.conftest import ADMIN
 
     crear()
     stats = cliente.get(f"{BASE}/estadisticas", headers=ADMIN).json()["data"]
-    # En SQLite la tabla usuarios no tiene nombre: se usa el respaldo
+    assert stats["por_capturista"][0]["nombre"] == "Capturista Ficticio"
+    with sesion_bd() as db:  # usuario sin nombre (solo posible en SQLite)
+        if db.get_bind().dialect.name != "sqlite":
+            return  # en PostgreSQL usuarios.nombre es NOT NULL (Eq. 2)
+        db.execute(text("UPDATE usuarios SET nombre = NULL WHERE id_usuario = 2"))
+        db.commit()
+    stats = cliente.get(f"{BASE}/estadisticas", headers=ADMIN).json()["data"]
     assert stats["por_capturista"][0]["nombre"] == "Usuario #2"

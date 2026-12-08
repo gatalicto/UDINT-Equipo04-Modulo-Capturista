@@ -1,8 +1,24 @@
-﻿from fastapi import FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import capturista
-from app.routers import admin, casos, consultor, reportes, herramientas, usuarios, ia
+from app.routers import (
+    admin,
+    archivos_evidencia,
+    auth,
+    capturista,
+    casos,
+    casos_asignados,
+    consultor,
+    credenciales,
+    evidencias,
+    evidencias_integracion,
+    herramientas,
+    ia,
+    notificaciones,
+    relaciones,
+    reportes,
+    usuarios,
+)
 
 app = FastAPI(
     title="UDINT - Plataforma de Inteligencia OSINT",
@@ -16,18 +32,47 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Hash-SHA256"],
 )
 
+app.include_router(auth.router)
 app.include_router(casos.router)
 app.include_router(admin.router)
+app.include_router(capturista.router)
 app.include_router(reportes.router)
 app.include_router(herramientas.router)
 app.include_router(consultor.router)
 app.include_router(usuarios.router)
 app.include_router(ia.router)
-app.include_router(capturista.router)
+app.include_router(notificaciones.router)
+app.include_router(credenciales.router)
+
+# Equipo 4: Módulo Capturista de evidencias (prefijo /api/v1/capturista)
+for _router_eq04 in (
+    casos_asignados,
+    evidencias,
+    archivos_evidencia,
+    relaciones,
+    evidencias_integracion,
+):
+    app.include_router(_router_eq04.router)
 
 
 @app.get("/health", tags=["Sistema"])
 def health_check():
-    return {"status": "ok", "modulos": ["casos", "admin", "reportes", "herramientas", "consultor", "usuarios", "capturista"]}
+    return {
+        "status": "ok",
+        "modulos": [
+            "auth",
+            "casos",
+            "admin",
+            "capturista",
+            "reportes",
+            "herramientas",
+            "consultor",
+            "usuarios",
+            "ia",
+            "notificaciones",
+            "credenciales",
+        ],
+    }
