@@ -19,6 +19,12 @@ const esCampoMultiple = (campo) =>
 const esCampoSeleccion = (campo) =>
   campo?.tipo === 'seleccion' || campo?.tipo === 'seleccion_multiple'
 
+const esCampoSoloLectura = (campo) =>
+  Boolean(campo?.solo_lectura || campo?.soloLectura || campo?.readOnly)
+
+const esCampoOculto = (campo) =>
+  Boolean(campo?.oculto || campo?.hidden)
+
 function normalizarDefinicionObjeto(definicion, metaFallback = null) {
   if (!definicion) return null
   if (Array.isArray(definicion)) {
@@ -58,7 +64,37 @@ function obtenerOpcionesCampo(campo) {
   })
 }
 
-function construirValoresIniciales(campos = [], atributosExistentes = null, editando = false) {
+function obtenerValorInicialCampo(campo, contexto = {}) {
+  const explicito =
+    campo.valor_defecto ??
+    campo.default ??
+    campo.valor_inicial ??
+    campo.valor
+
+  if (explicito !== undefined && explicito !== null && explicito !== '') {
+    return explicito
+  }
+
+  // Para campos institucionales ocultos o de solo lectura conocidos del expediente
+  if (esCampoOculto(campo) || esCampoSoloLectura(campo)) {
+    const clave = String(campo.nombre || '').toLowerCase()
+    if ((clave === 'id_caso' || clave === 'caso_id') && (contexto.idCaso ?? contexto.caso?.id_caso)) {
+      return contexto.idCaso ?? contexto.caso.id_caso
+    }
+    if ((clave === 'numero_caso' || clave === 'folio_caso') && contexto.caso?.numero_caso) {
+      return contexto.caso.numero_caso
+    }
+  }
+
+  return undefined
+}
+
+function construirValoresIniciales(
+  campos = [],
+  atributosExistentes = null,
+  editando = false,
+  contexto = {},
+) {
   const base =
     editando && atributosExistentes && typeof atributosExistentes === 'object'
       ? { ...atributosExistentes }
@@ -69,7 +105,11 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
       editando &&
       atributosExistentes &&
       Object.prototype.hasOwnProperty.call(atributosExistentes, campo.nombre)
-    const val = tienePrevio ? atributosExistentes[campo.nombre] : undefined
+    const val = tienePrevio
+      ? atributosExistentes[campo.nombre]
+      : !editando
+      ? obtenerValorInicialCampo(campo, contexto)
+      : undefined
 
     if (esCampoMultiple(campo)) {
       if (Array.isArray(val)) {
@@ -83,7 +123,7 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
       if (editando) {
         base[campo.nombre] = typeof val === 'boolean' ? val : undefined
       } else {
-        base[campo.nombre] = false
+        base[campo.nombre] = typeof val === 'boolean' ? val : false
       }
     } else {
       base[campo.nombre] = val !== undefined && val !== null ? val : ''
@@ -94,7 +134,7 @@ function construirValoresIniciales(campos = [], atributosExistentes = null, edit
 }
 
 function InputSimple({ campo, valor, onChange, mono, editando, id }) {
-  const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
+  const soloLectura = esCampoSoloLectura(campo)
   const multiple = esCampoMultiple(campo)
   const claseMono =
     mono || ['ip', 'dominio', 'correo', 'telefono'].includes(campo.tipo) ? 'font-mono' : ''
@@ -151,7 +191,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
         onChange={(e) => onChange(e.target.value)}
         required={campo.requerido && !multiple && !soloLectura}
       >
-        <option value="">Selecciona…</option>
+        <option value="">{soloLectura && !actual ? 'Asignado automáticamente' : 'Selecciona…'}</option>
         {historicoFueraDeCatalogo && (
           <option value={actual}>{actual} (valor histórico)</option>
         )}
@@ -174,6 +214,7 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
         value={valor ?? ''}
         onChange={(e) => onChange(e.target.value)}
         required={campo.requerido && !multiple && !soloLectura}
+        placeholder={soloLectura && !valor ? 'Asignado automáticamente' : ''}
       />
     )
   }
@@ -183,24 +224,32 @@ function InputSimple({ campo, valor, onChange, mono, editando, id }) {
       id={id}
       type={INPUT_POR_TIPO[campo.tipo] ?? 'text'}
       step={campo.tipo === 'numero' ? 'any' : undefined}
-      minLength={campo.validacion?.min_length ?? undefined}
-      maxLength={campo.validacion?.max_length ?? undefined}
-      min={campo.validacion?.min ?? undefined}
-      max={campo.validacion?.max ?? undefined}
+      minLength={soloLectura ? undefined : campo.validacion?.min_length ?? undefined}
+      maxLength={soloLectura ? undefined : campo.validacion?.max_length ?? undefined}
+      min={soloLectura ? undefined : campo.validacion?.min ?? undefined}
+      max={soloLectura ? undefined : campo.validacion?.max ?? undefined}
       readOnly={soloLectura}
-      className={`${claseInput} ${claseMono}`}
+      className={`${claseInput} ${claseMono} ${soloLectura ? 'cursor-not-allowed opacity-75' : ''}`}
       value={valor ?? ''}
       onChange={(e) => onChange(e.target.value)}
       required={campo.requerido && !multiple && !soloLectura}
-      placeholder={campo.tipo === 'telefono' ? '+52 444 123 4567' : campo.tipo === 'url' ? 'https://' : ''}
+      placeholder={
+        soloLectura && !valor
+          ? 'Asignado automáticamente'
+          : campo.tipo === 'telefono'
+          ? '+52 444 123 4567'
+          : campo.tipo === 'url'
+          ? 'https://'
+          : ''
+      }
     />
   )
 }
 
 function CampoDinamico({ campo, valor, onChange, mono, editando }) {
-  if (campo.oculto || campo.hidden) return null
+  if (esCampoOculto(campo)) return null
 
-  const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
+  const soloLectura = esCampoSoloLectura(campo)
   const id = `campo-${campo.nombre}`
   const etiqueta = (
     <label htmlFor={id} className={claseEtiquetaCampo}>
@@ -296,6 +345,8 @@ function coincidePlantillaExacta(definicion, meta) {
   return true
 }
 
+// Durante el alta únicamente se envía EQUIPO_5 (con id y version) o CATALOGO_LOCAL.
+// SIN_REFERENCIA es exclusivo de respuestas de consulta y nunca se envía en POST.
 function extraerReferenciaAlta(tipo) {
   if (!tipo) return { origen: 'CATALOGO_LOCAL' }
   const ref = tipo.referencia_plantilla
@@ -321,6 +372,7 @@ function extraerReferenciaAlta(tipo) {
 export default function FormularioEvidencia({
   tipos,
   idCaso,
+  caso = null,
   evidencia,
   onRecargarTipos,
   onGuardado,
@@ -332,9 +384,21 @@ export default function FormularioEvidencia({
 
   const tipoVigente = useMemo(() => tipos.find((t) => t.clave === clave), [tipos, clave])
 
-  const { definicionActiva, errorPlantillaHistorica } = useMemo(() => {
+  const metaPlantilla = useMemo(
+    () =>
+      evidencia?.referencia_plantilla ||
+      evidencia?.atributos?._plantilla ||
+      null,
+    [evidencia],
+  )
+
+  const { definicionActiva, errorPlantillaHistorica, esSinReferencia } = useMemo(() => {
     if (!editando) {
-      return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '' }
+      return {
+        definicionActiva: tipoVigente ?? null,
+        errorPlantillaHistorica: '',
+        esSinReferencia: false,
+      }
     }
 
     if (evidencia?.edicion_habilitada === false || evidencia?.error_plantilla_historica) {
@@ -344,30 +408,28 @@ export default function FormularioEvidencia({
           evidencia?.error_plantilla_historica ||
             'No fue posible recuperar la definición histórica exacta de esta evidencia. La edición está bloqueada para evitar pérdida de datos.',
         ),
+        esSinReferencia: metaPlantilla?.origen === 'SIN_REFERENCIA',
       }
     }
-
-    const metaPlantilla =
-      evidencia?.referencia_plantilla ||
-      evidencia?.atributos?._plantilla ||
-      null
 
     const historica = normalizarDefinicionObjeto(
       evidencia?.definicion_plantilla ?? evidencia?.plantilla_historica,
       metaPlantilla,
     )
 
-    if (historica && Array.isArray(historica.campos)) {
-      if (!coincidePlantillaExacta(historica, metaPlantilla)) {
-        return {
-          definicionActiva: null,
-          errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada.`,
-        }
-      }
-      return { definicionActiva: historica, errorPlantillaHistorica: '' }
-    }
-
+    // Origen EQUIPO_5: exige identidad y versión históricas exactas
     if (metaPlantilla?.origen === 'EQUIPO_5') {
+      if (historica && Array.isArray(historica.campos)) {
+        if (!coincidePlantillaExacta(historica, metaPlantilla)) {
+          return {
+            definicionActiva: null,
+            errorPlantillaHistorica: `La definición entregada no coincide con la versión exacta de la plantilla histórica (${metaPlantilla?.id || clave} v${metaPlantilla?.version ?? '?'}). Edición bloqueada.`,
+            esSinReferencia: false,
+          }
+        }
+        return { definicionActiva: historica, errorPlantillaHistorica: '', esSinReferencia: false }
+      }
+
       const refVigente = tipoVigente?.referencia_plantilla
       const vigenteEsMismaVersion =
         (refVigente?.origen === 'EQUIPO_5' &&
@@ -380,20 +442,31 @@ export default function FormularioEvidencia({
         return {
           definicionActiva: null,
           errorPlantillaHistorica: `No está disponible la definición histórica exacta de la plantilla "${metaPlantilla.id || clave}" (v${metaPlantilla.version ?? '?'}). Se bloquea la edición para evitar sobrescribir atributos con otra versión.`,
+          esSinReferencia: false,
         }
       }
+
+      return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '', esSinReferencia: false }
     }
 
-    return { definicionActiva: tipoVigente ?? null, errorPlantillaHistorica: '' }
-  }, [editando, evidencia, tipoVigente, clave])
+    // Origen CATALOGO_LOCAL o SIN_REFERENCIA: utiliza definicion_plantilla si existe o la definición local aplicable
+    const sinRef = metaPlantilla?.origen === 'SIN_REFERENCIA'
+    return {
+      definicionActiva: historica || tipoVigente || null,
+      errorPlantillaHistorica: '',
+      esSinReferencia: sinRef,
+    }
+  }, [editando, evidencia, tipoVigente, clave, metaPlantilla])
 
   const camposOrdenados = useMemo(
     () => ordenarCampos(definicionActiva?.campos ?? []),
     [definicionActiva],
   )
 
+  const contextoCaso = useMemo(() => ({ idCaso, caso }), [idCaso, caso])
+
   const [valores, setValores] = useState(() =>
-    construirValoresIniciales(camposOrdenados, evidencia?.atributos, editando),
+    construirValoresIniciales(camposOrdenados, evidencia?.atributos, editando, contextoCaso),
   )
   const [camposTocados, setCamposTocados] = useState(() => new Set())
   const [fuente, setFuente] = useState(evidencia?.fuente ?? '')
@@ -409,18 +482,27 @@ export default function FormularioEvidencia({
 
   useEffect(() => {
     if (!editando && tipoVigente) {
-      setValores(construirValoresIniciales(ordenarCampos(tipoVigente.campos ?? []), null, false))
+      setValores(
+        construirValoresIniciales(
+          ordenarCampos(tipoVigente.campos ?? []),
+          null,
+          false,
+          contextoCaso,
+        ),
+      )
       setCamposTocados(new Set())
       setConflictoPlantilla(false)
     }
-  }, [editando, tipoVigente])
+  }, [editando, tipoVigente, contextoCaso])
 
   useEffect(() => {
     if (editando && definicionActiva) {
-      setValores(construirValoresIniciales(camposOrdenados, evidencia?.atributos, true))
+      setValores(
+        construirValoresIniciales(camposOrdenados, evidencia?.atributos, true, contextoCaso),
+      )
       setCamposTocados(new Set())
     }
-  }, [editando, definicionActiva, camposOrdenados, evidencia])
+  }, [editando, definicionActiva, camposOrdenados, evidencia, contextoCaso])
 
   const atributosHistoricosConservados = useMemo(() => {
     if (!editando || !evidencia?.atributos || !definicionActiva) return []
@@ -464,11 +546,35 @@ export default function FormularioEvidencia({
       }
 
       for (const campo of camposOrdenados) {
-        const soloLectura = Boolean(campo.solo_lectura || campo.soloLectura || campo.readOnly)
-        if (soloLectura || campo.oculto || campo.hidden) continue
-        if (editando && !camposTocados.has(campo.nombre)) continue
+        const soloLectura = esCampoSoloLectura(campo)
+        const oculto = esCampoOculto(campo)
+
+        if (editando) {
+          if (soloLectura || oculto) continue
+          if (!camposTocados.has(campo.nombre)) continue
+        }
 
         const raw = valores[campo.nombre]
+
+        // En alta, los campos institucionales ocultos/solo lectura solo se envían si tienen valor inicial definido
+        if (!editando && (soloLectura || oculto)) {
+          if (esCampoMultiple(campo)) {
+            const listaPreset = (Array.isArray(raw) ? raw : [])
+              .map((v) => (typeof v === 'string' ? v.trim() : v))
+              .filter((v) => v !== '' && v !== null && v !== undefined)
+            if (listaPreset.length > 0) {
+              atributos[campo.nombre] = campo.tipo === 'numero' ? listaPreset.map(Number) : listaPreset
+            }
+          } else if (campo.tipo === 'booleano') {
+            if (obtenerValorInicialCampo(campo, contextoCaso) !== undefined) {
+              atributos[campo.nombre] = Boolean(raw)
+            }
+          } else if (raw !== '' && raw !== null && raw !== undefined) {
+            atributos[campo.nombre] = campo.tipo === 'numero' ? Number(raw) : raw
+          }
+          continue
+        }
+
         if (esCampoMultiple(campo)) {
           const lista = (Array.isArray(raw) ? raw : [])
             .map((v) => (typeof v === 'string' ? v.trim() : v))
@@ -576,9 +682,8 @@ export default function FormularioEvidencia({
   const nombreRender = definicionActiva?.nombre || tipoVigente?.nombre || claveRender
   const { icono: Icono, color } = estiloTipo(claveRender)
   const refMostrar =
-    evidencia?.referencia_plantilla ||
-    definicionActiva?.referencia_plantilla ||
-    evidencia?.atributos?._plantilla
+    metaPlantilla ||
+    definicionActiva?.referencia_plantilla
 
   return (
     <Modal
@@ -604,6 +709,12 @@ export default function FormularioEvidencia({
         </div>
       ) : (
         <form onSubmit={guardar} className="space-y-5">
+          {esSinReferencia && (
+            <p className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300">
+              Evidencia histórica sin referencia de plantilla (<span className="font-mono">SIN_REFERENCIA</span>): se edita con la definición local vigente conservando sus atributos previos.
+            </p>
+          )}
+
           <fieldset>
             <legend className="mb-3 flex w-full items-center justify-between text-sm font-medium text-slate-200">
               <span className="flex items-center gap-2">
@@ -623,7 +734,7 @@ export default function FormularioEvidencia({
               {camposOrdenados.map((campo, idx) => {
                 const anterior = idx > 0 ? camposOrdenados[idx - 1] : null
                 const mostrarSeccion =
-                  campo.seccion && campo.seccion !== anterior?.seccion && !campo.oculto && !campo.hidden
+                  campo.seccion && campo.seccion !== anterior?.seccion && !esCampoOculto(campo)
                 return (
                   <div key={campo.nombre} className="contents">
                     {mostrarSeccion && (
