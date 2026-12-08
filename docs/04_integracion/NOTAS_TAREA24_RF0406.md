@@ -1,6 +1,6 @@
-# Tarea 24 — Candidato RF-04.06 v0.2
+# Tarea 24 — Candidato RF-04.06 v0.3
 
-**Estado:** código candidato publicado para revisión e integración, NO desplegado. 6 de diciembre de 2026.
+**Estado:** código candidato publicado para revisión e integración, NO desplegado. 7 de diciembre de 2026.
 
 Base: router individual `f045e19c073dcb04cf7281df7503f6055bf5ff54`, pruebas `c1667f34ba4ed34d6cdb9b2b5cf1673292e8f0d3`, grafo `d3ca38de61f966276caccbd8595b1017cfef43bc` de la rama integracion-equipo4. Se preservan las seis operaciones propias: tipos-relacion, alta/baja de relación, grafo, asignación/retirada de etiqueta; GET /etiquetas pertenece al router compartido de evidencias y queda pendiente de política de visibilidad.
 
@@ -9,12 +9,12 @@ Base: router individual `f045e19c073dcb04cf7281df7503f6055bf5ff54`, pruebas `c16
 - Conservar índice SQL aprobado; traducir conflictos de unicidad conocidos a 409, no ocultar otros fallos SQL. Una colisión concurrente en creación del nombre de etiqueta puede exigir reintento.
 - Guardar mutaciones, custodia y auditoría en una transacción; revertir ante fallo. Alta y baja de relación registran ambos extremos; baja conserva antes/después y motivo limpio. Se permite limpiar una relación existente si un extremo fue dado de baja, siempre que el caso admita escritura (propuesta técnica a revisar).
 - Grafo filtra ambos extremos activos del caso, orden estable, auditoría de lectura sin copiar atributos sensibles. UI descarta aristas huérfanas, maneja vacío y nodo único, mantiene navegación, permite Enter/Espacio y usa marcador SVG único.
-- Se conserva versión de evidencia en operaciones de relaciones/etiquetas; no modifica la decisión pendiente de carga de archivos.
+- Se conserva versión de evidencia en operaciones de relaciones/etiquetas; el criterio interno v0.4 también conserva versión en cargas; homologación de servicios compartidos pendiente.
 - Conserva formato ok/data/mensaje y rutas del OpenAPI. La normalización/validación de campos compartida continúa en los servicios de Arturo.
 
 ## Dependencias obligatorias antes de integrar
 
-1. Juan: adaptar app.seguridad (UsuarioActual, obtener_usuario_actual, verificar_lectura, verificar_escritura) a auth_jwt de E1/E2; lectura ADMINISTRADOR global o CAPTURISTA asignado activo, escritura ADMINISTRADOR global o CAPTURISTA con rol contextual CAPTURISTA, solo ABIERTO/EN INVESTIGACION. El router excluye CONSULTOR/SERVICIO/INVESTIGADOR como roles generales, pero NO sustituye la comprobación de asignación/estatus compartida. **No conectar al backend con la antigua seguridad:** no aplica completamente los acuerdos. Coordinar bloqueo/revalidación de casos/asignaciones con las demás mutaciones para evitar carreras de autorización. No habilitar acceso delegado a estas rutas.
+1. Juan: adaptar app.seguridad (UsuarioActual, obtener_usuario_actual, verificar_lectura, verificar_escritura) a auth_jwt de E1/E2; lectura ADMINISTRADOR global o CAPTURISTA asignado activo, escritura ADMINISTRADOR global o CAPTURISTA con rol contextual CAPTURISTA, solo ABIERTO/EN INVESTIGACION. El router excluye CONSULTOR/SERVICIO/INVESTIGADOR como roles generales, pero NO sustituye la comprobación de asignación/estatus compartida. **No conectar al backend con la antigua seguridad:** no aplica completamente los acuerdos. Coordinar bloqueo/revalidación de casos/asignaciones con las demás mutaciones para evitar carreras de autorización. No habilitar acceso delegado a estas rutas. El candidato v0.3 rechaza toda cabecera X-API-Key (incluso vacía) y contexto servicio explícito; no resuelve identificación de tokens delegados sin cabecera ni el orden de errores 401/403 de la seguridad definitiva.
 2. Arturo: homologar modelos, schemas, helper obtener_evidencia, ok, registrar_movimiento/registrar_bitacora, relacion_a_dict y validacion con backend central. El router independiente conserva esas interfaces de trabajo; adaptar imports y montaje según E1, no duplicar modelos o servicios.
 3. Moisés: conservar estiloTipo y contrato grafo/onAbrir del componente. Incorporar en la estructura central frontend/src/modules. No sustituye los controles de permiso de la UI.
 4. Pendiente E7: consultas directas y máscaras. No otorgar acceso a CONSULTOR. Catálogo global GET /etiquetas y no inferencia por nombres pendientes. Pendiente E3: lecturas sensibles específicas; no modificar aquí.
@@ -24,3 +24,12 @@ Base: router individual `f045e19c073dcb04cf7281df7503f6055bf5ff54`, pruebas `c16
 Se conservan casos originales y se añaden siete escenarios de regresión (ambos extremos/realta, motivo limpio, bajas, caso ajeno, auditoría, rollback de relación y etiqueta). Los casos nuevos no certifican ejecución. La prueba PostgreSQL concurrente y la UI integrada siguen pendientes; no reemplazar el plan de pruebas por resultados supuestos.
 
 Archivos candidatos: backend/app/routers/relaciones.py, frontend/src/components/GrafoRelaciones.jsx, tests/test_relaciones.py. No son una aplicación autónoma. No se modifican repositorios de integración, SQL, seguridad de Juan ni servicios de Arturo.
+
+## Actualización v0.3 — 07/12/2026
+
+- `8a16047`: grafo candidato en frontend/src/components/GrafoRelaciones.jsx, agrupación por par no dirigido y carriles separados mediante curvas Bézier, conservando dirección, flechas y accesibilidad. Se comprobó mediante ejecución aislada de la función geométrica JS: tres carriles distintos, relación única recta, dirección inversa y arista huérfana descartada. No se compiló React ni se ejecutó Playwright. Casos densos pueden seguir presentando solapamiento visual.
+- `d0fae7a`: 20 funciones / 23 casos previstos con parametrización en tests/test_relaciones.py. Tres nuevas funciones: relaciones múltiples y dirección, versión vigente y orden ascendente de custodia, rollback de baja en segundo extremo. Refuerzo de rollback de etiqueta para comprobar ausencia de etiqueta huérfana y auditoría de éxito. No ejecutado pytest.
+- `e33a400`: defensa adicional en las seis operaciones candidatas contra X-API-Key presente y contexto servicio explícito. No sustituye autenticación institucional ni autorización contextual. No habilitar E9/E10.
+- Reutilización prevista de backend/tests/capturista/conftest.py de Juan (cliente, crear, sesion_bd), no copiarlo sin homologar Base/get_db/modelos/router montado; usa SQLite y custodia candidata usa SQL PostgreSQL. Alta de fixture deberá enviar referencia CATALOGO_LOCAL explícita. Mantener un solo conjunto de fixtures tras acuerdo. No crear conftest duplicado ni afirmar que el test candidato ya se puede importar.
+- Pendientes H24-01–06/08–10: estructura definitiva, imports, seguridad común, concurrencia de caso/asignación, baja con extremo inactivo (propuesta), montaje del grafo en frontend/src/modules/capturista/components, fixtures, ejecución PostgreSQL y UI. H24-07 implementado en candidato, pendiente integración visual. H24-09 avanzado parcialmente.
+- No se sustituyen los archivos montados de Juan/Moi ni se elimina ningún duplicado antes del acuerdo. Sin cambios en migración, OpenAPI, plan v0.4, repositorio central ni fork. Pruebas relacionadas: PI-08/10/20/22/23, PU-39/65, PA-15/23.
