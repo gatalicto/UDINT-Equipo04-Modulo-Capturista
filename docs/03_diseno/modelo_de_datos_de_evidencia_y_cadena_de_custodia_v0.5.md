@@ -1,11 +1,14 @@
 # Diseño del Modelo de Datos: Evidencia y Cadena de Custodia
 
+> **Actualización de cierre — 8 de diciembre de 2026 (T09).** Esquema físico aprobado sin cambios. _plantilla se persiste por el backend en evidencias.atributos y se separa en las respuestas; referencia histórica exacta comprobada. Versión de evidencia independiente de plantilla; carga, relaciones y etiquetas no incrementan por sí solas la versión. Compensación de disco ante fallos controlados, sin garantía absoluta ante caída abrupta. Rama definitiva de entrega: `demo-equipo4`; código funcional `22aa690`; contrato final `1.5.0` (`dfb9ba1`). Véase [reporte final de pruebas](../05_pruebas/04_Reporte_de_Pruebas.md). Los cortes, propuestas, incidencias y resultados anteriores que se conservan en el cuerpo son antecedentes históricos o criterios de diseño; no describen por sí solos el estado actual ni acreditan aceptación exhaustiva.
+
+
 **Proyecto:** Plataforma de Inteligencia UDINT – UPSLP  
 **Equipo:** Equipo 4 – Módulo Capturista: casos asignados y evidencia  
 **Responsable:** Héctor Josué Gómez Salazar  
 **Actividad del cronograma:** Tarea 9  
 **Versión:** 0.5 — 8 de diciembre de 2026  
-**Estado:** propuesta de cierre documental T09 para revisión del equipo. Esquema físico aprobado sin cambios; diseño objetivo diferenciado de implementación parcial y resultados históricos. El código permanece en el repositorio exclusivo E4; la entrega al central es exclusivamente documental, por cierre de recepción de código comunicado por el equipo.  
+**Estado:** entrega final documental T09. Esquema físico aprobado sin cambios; diseño objetivo diferenciado de implementación parcial y resultados históricos. El código permanece en el repositorio exclusivo E4; la entrega al central es exclusivamente documental, por cierre de recepción de código comunicado por el equipo.  
 **Migración SQL:** [V202611250401__eq04_capturista_evidencias.sql](../../database/migrations/V202611250401__eq04_capturista_evidencias.sql)  
 **Motor de BD:** PostgreSQL 16 (JSONB, INET, índices GIN y triggers PL/pgSQL).  
 **Corte de revisión:** repositorio exclusivo E4, `eede6a4792dd547e266c397f1765cfdd7dabe100`.
@@ -19,7 +22,7 @@ El Módulo Capturista se integra con las tablas comunes `usuarios` (E2), `casos`
 - **Convención de nombres:** `snake_case` en español y prefijo `cap_` en las seis tablas auxiliares propias; `evidencias` permanece como tabla principal compartida.
 - **Sin borrado físico (RF-04.05):** baja lógica con `activo = FALSE`. `trg_evidencias_sin_borrado` impide DELETE de filas de evidencia; `trg_custodia_solo_insercion` impide UPDATE/DELETE de movimientos. Estos triggers no garantizan por sí solos integridad forense absoluta ni cubren operaciones privilegiadas como TRUNCATE; se requieren privilegios restringidos, validación y registro transaccional.
 - **Modelo híbrido (RF-04.02, RF-04.08):** columnas fijas de procedencia, identidad, estado y versión, combinadas con valores dinámicos en `evidencias.atributos` (JSONB) y definiciones locales en `cap_tipos_entidad.atributos` (JSONB). No confundir ambos campos.
-- **Trazabilidad de plantilla:** conservar identidad y versión efectiva de E5 sin confundirlas con `evidencias.version`. El diseño lógico interno utiliza la clave reservada `_plantilla` en el JSONB de evidencias; existe un candidato avanzado no utilizado por los routers activos. El SQL no exige esa clave ni la valida. No se añaden columnas, tablas, índices, FK o valores al CHECK de custodia.
+- **Trazabilidad de plantilla:** conservar identidad y versión efectiva de E5 sin confundirlas con `evidencias.version`. El diseño lógico interno utiliza la clave reservada `_plantilla` en el JSONB de evidencias; la implementación de demostración utiliza esta referencia en los routers activos. El SQL no exige esa clave ni la valida. No se añaden columnas, tablas, índices, FK o valores al CHECK de custodia.
 - **Homologación:** una sola implementación de E4 sobre la infraestructura común de E1/E2; se conserva el contrato objetivo OpenAPI v1.4.0, separado del v1.3.1 utilizado en las pruebas reportadas. El plan v0.4 sigue como antecedente para T18. El montaje en la rama exclusiva no acredita incorporación al central.
 
 **Criterio de lectura:** las tablas y restricciones de las secciones 2 y 3 describen SQL aprobado. Las reglas lógicas son objetivos de aplicación; se distingue lo acordado, lo candidato/verificado estáticamente, lo reportado por compañeros y lo condicionado. No se certifica ejecución por inspección de código.
