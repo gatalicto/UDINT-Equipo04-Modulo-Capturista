@@ -41,6 +41,16 @@ const NOMBRE_ACCION = {
   QUITAR_ETIQUETA: 'Etiqueta retirada',
 }
 
+function etiquetaOrigenPlantilla(ref) {
+  if (!ref || !ref.origen) return null
+  if (ref.origen === 'EQUIPO_5') {
+    return `Plantilla E5: ${ref.id ?? ''}${ref.version !== undefined ? ` v${ref.version}` : ''}`.trim()
+  }
+  if (ref.origen === 'CATALOGO_LOCAL') return 'Catálogo local'
+  if (ref.origen === 'SIN_REFERENCIA') return 'Histórica sin referencia'
+  return ref.origen
+}
+
 function valorLegible(valor, campo = null) {
   if (valor === true) return 'Sí'
   if (valor === false) return 'No'
@@ -134,6 +144,7 @@ function ConMotivo({ titulo, descripcion, accion, onConfirmar, onCerrar }) {
 export default function PanelEvidencia({
   idEvidencia,
   idCaso,
+  caso = null,
   tipos,
   puedeEditar,
   evidenciasCaso,
@@ -295,6 +306,9 @@ export default function PanelEvidencia({
 
   const { icono: Icono, color } = estiloTipo(ev.tipo.clave)
   const edicionPlantillaHabilitada = ev.edicion_habilitada !== false
+  const textoOrigen = etiquetaOrigenPlantilla(
+    ev.referencia_plantilla || ev.atributos?._plantilla,
+  )
 
   const mapaCandidatos = new Map()
   ;[...(destinosRemotos ?? []), ...(evidenciasCaso ?? [])].forEach((item) => {
@@ -309,9 +323,14 @@ export default function PanelEvidencia({
       <header className="border-b border-slate-800 px-5 pt-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className={`flex items-center gap-1.5 text-xs font-medium ${color}`}>
+            <p className={`flex flex-wrap items-center gap-1.5 text-xs font-medium ${color}`}>
               <Icono className="h-4 w-4" /> {ev.tipo.nombre} · #{ev.id_evidencia} · v{ev.version}
               {!ev.activo && <span className="rounded bg-slate-700/60 px-1.5 text-slate-300">De baja</span>}
+              {textoOrigen && (
+                <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[11px] font-normal text-slate-400">
+                  {textoOrigen}
+                </span>
+              )}
             </p>
             <h2 className={`mt-1 break-all text-lg font-semibold text-slate-100 ${TIPOS_MONO.has(ev.tipo.clave) ? 'font-mono' : ''}`}>
               {ev.valor_principal}
@@ -620,6 +639,8 @@ export default function PanelEvidencia({
       {editar && (
         <FormularioEvidencia
           tipos={tipos}
+          idCaso={idCaso}
+          caso={caso}
           evidencia={ev}
           onRecargarTipos={onRecargarTipos}
           onCerrar={() => setEditar(false)}
