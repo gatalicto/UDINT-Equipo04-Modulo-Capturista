@@ -122,18 +122,39 @@ def test_descarga_documenta_el_hash():
     assert "X-Hash-SHA256" in respuesta["headers"]
 
 
+def _rutas_api(rutas, prefijo=""):
+    """(ruta, APIRoute) efectivas en cualquier versión de FastAPI.
+
+    Hasta 0.15x ``app.routes`` es una lista plana de APIRoute; desde 0.16x
+    los routers incluidos aparecen agrupados y se recorre ``original_router``.
+    """
+    from fastapi.routing import APIRoute
+
+    for r in rutas:
+        if isinstance(r, APIRoute):
+            yield prefijo + r.path, r
+        elif hasattr(r, "original_router"):
+            pre = getattr(getattr(r, "include_context", None), "prefix", "") or ""
+            yield from _rutas_api(r.original_router.routes, prefijo + pre)
+
+
+# El Eq. 5 comparte el prefijo /api/v1/capturista (routers/capturista.py)
+MODULO_EQ5 = "app.routers.capturista"
+
+
 def test_rutas_montadas_sin_duplicados():
     from app.main import app
-    from fastapi.routing import APIRoute
     from collections import Counter
     metodos = {"get", "post", "put", "patch", "delete", "head", "options"}
     objetivo = {(ruta, metodo.upper()) for ruta, ops in CONTRATO["paths"].items()
                 for metodo in ops if metodo in metodos}
-    montadas = Counter((r.path, m) for r in app.routes if isinstance(r, APIRoute)
-                        for m in r.methods)
+    rutas = list(_rutas_api(app.routes))
+    montadas = Counter((ruta, m) for ruta, r in rutas for m in r.methods)
     for ruta, metodo in objetivo:
         assert montadas[(ruta, metodo)] == 1, (ruta, metodo, montadas[(ruta, metodo)])
-    extras = {par for par in montadas if par[0].startswith(B + "/")} - objetivo
+    propias = {(ruta, m) for ruta, r in rutas for m in r.methods
+               if ruta.startswith(B + "/") and r.endpoint.__module__ != MODULO_EQ5}
+    extras = propias - objetivo
     assert not extras, f"Operaciones E4 no documentadas: {sorted(extras)}"
 
 
