@@ -8,7 +8,10 @@ from app.models_evidencias import (
 )
 
 
-from app.services.plantillas import clasificar_metadatos_plantilla
+from app.services.plantillas import (
+    clasificar_metadatos_plantilla,
+    sanitizar_atributos_cliente,
+)
 
 
 def referencia_evidencia(evidencia: Evidencia) -> dict | None:
@@ -73,7 +76,8 @@ def evidencia_detalle(
     datos = evidencia_resumen(evidencia)
     datos.update(
         {
-            "atributos": evidencia.atributos or {},
+            # La referencia técnica viaja por separado; no altera la persistencia.
+            "atributos": sanitizar_atributos_cliente(evidencia.atributos),
             "notas": evidencia.notas,
             "definicion_plantilla": definicion_plantilla,
             "edicion_habilitada": edicion_habilitada,

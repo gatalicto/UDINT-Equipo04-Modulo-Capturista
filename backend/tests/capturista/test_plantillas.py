@@ -27,7 +27,7 @@ def _mock_e5(monkeypatch):
     )
 
 
-def test_usa_campos_del_equipo_5_cuando_estan_disponibles(cliente, monkeypatch):
+def test_usa_campos_del_equipo_5_cuando_estan_disponibles(cliente, monkeypatch, sesion_bd):
     _mock_e5(monkeypatch)
     tipos = {t["clave"]: t for t in cliente.get(f"{BASE}/tipos-entidad", headers=CAPTURISTA).json()["data"]}
     assert tipos["CORREO"]["referencia_plantilla"] == E5
@@ -41,9 +41,14 @@ def test_usa_campos_del_equipo_5_cuando_estan_disponibles(cliente, monkeypatch):
     )
     assert completa.status_code == 201, completa.text
     data = completa.json()["data"]
-    assert data["atributos"]["_plantilla"] == E5
+    assert data["referencia_plantilla"] == E5
+    assert "_plantilla" not in data["atributos"]
+    with sesion_bd() as db:
+        assert db.get(Evidencia, data["id_evidencia"]).atributos["_plantilla"] == E5
     url = f"{BASE}/evidencias/{data['id_evidencia']}"
     consulta = cliente.get(url, headers=CAPTURISTA).json()["data"]
+    assert "_plantilla" not in consulta["atributos"]
+    assert consulta["referencia_plantilla"] == E5
     assert consulta["definicion_plantilla"]["version"] == 2
     assert consulta["edicion_habilitada"] is True
     monkeypatch.setattr(plantillas, "consultar_detalle_e5", lambda *a, **k: None)
@@ -69,7 +74,9 @@ def test_alta_local_guarda_referencia_y_edicion(cliente, sesion_bd):
     data = r.json()["data"]
     id_ev = data["id_evidencia"]
     assert data["referencia_plantilla"] == LOCAL
-    assert data["atributos"]["_plantilla"] == LOCAL
+    assert "_plantilla" not in data["atributos"]
+    with sesion_bd() as db:
+        assert db.get(Evidencia, id_ev).atributos["_plantilla"] == LOCAL
     assert data["definicion_plantilla"]["origen"] == "CATALOGO_LOCAL"
     assert data["edicion_habilitada"] is True
     url = f"{BASE}/evidencias/{id_ev}"
@@ -77,6 +84,12 @@ def test_alta_local_guarda_referencia_y_edicion(cliente, sesion_bd):
                               "motivo": "Corrección ficticia"}, headers=CAPTURISTA)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["version"] == 2
+    assert "_plantilla" not in r.json()["data"]["atributos"]
+    assert r.json()["data"]["referencia_plantilla"] == LOCAL
+    consulta = cliente.get(url, headers=CAPTURISTA)
+    assert consulta.status_code == 200, consulta.text
+    assert "_plantilla" not in consulta.json()["data"]["atributos"]
+    assert consulta.json()["data"]["referencia_plantilla"] == LOCAL
     with sesion_bd() as db:
         assert db.get(Evidencia, id_ev).atributos["_plantilla"] == LOCAL
     historial = cliente.get(url + "/custodia", headers=CAPTURISTA).json()["data"]
@@ -117,6 +130,7 @@ def test_referencia_danada_no_se_disfraza_ni_permite_edicion(cliente, crear, ses
         db.commit()
     url = f"{BASE}/evidencias/{id_ev}"
     data = cliente.get(url, headers=CAPTURISTA).json()["data"]
+    assert "_plantilla" not in data["atributos"]
     assert data["referencia_plantilla"] is None
     assert data["definicion_plantilla"] is None
     assert data["edicion_habilitada"] is False
