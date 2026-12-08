@@ -3,14 +3,14 @@
 import re
 from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, lazyload
 
 from app.database import get_db
 from app.models_evidencias import Etiqueta, Evidencia, EvidenciaEtiqueta, RelacionEvidencia, TipoEntidad
-from app.respuestas import ok
+from app.services.evidencias_respuestas import ok
 from app.routers.evidencias import obtener_evidencia
 from app.schemas_evidencias import EtiquetaAsignar, Motivo, RelacionCrear
 from app.services.evidencias_seguridad import (
@@ -23,18 +23,9 @@ from app.services.evidencias_custodia import registrar_bitacora, registrar_movim
 from app.services.evidencias_serializacion import relacion_a_dict
 from app.services.evidencias_validacion import limpiar_texto, validar_tipo_relacion
 
-def _rechazar_clave_delegada(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
-    """Defensa adicional: ninguna operación RF-04.06 admite API Key.
-
-    No identifica por sí sola tokens delegados sin cabecera; depende de E1/E2.
-    """
-    if x_api_key is not None:
-        raise HTTPException(403, "Las consultas delegadas no admiten esta operación")
-
-
+# La dependencia compartida autentica antes de restringir rutas delegadas.
 router = APIRouter(
     prefix="/api/v1/capturista", tags=["Capturista: relaciones y etiquetas"],
-    dependencies=[Depends(_rechazar_clave_delegada)],
 )
 
 TIPOS_RELACION_SUGERIDOS = [
@@ -55,7 +46,7 @@ _NOMBRE_ETIQUETA = re.compile(r"^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ _\-
 
 def _rol_directo(usuario: UsuarioActual) -> None:
     """Solo roles humanos autorizados; la identidad definitiva es compartida."""
-    if getattr(usuario, "servicio", None) is not None or usuario.rol not in {"ADMINISTRADOR", "CAPTURISTA"}:
+    if usuario.servicio is not None or usuario.rol not in {"ADMINISTRADOR", "CAPTURISTA"}:
         raise HTTPException(403, "Rol sin permiso para esta operación")
 
 
@@ -147,7 +138,6 @@ def listar_tipos_relacion(usuario: UsuarioActual = Depends(obtener_usuario_actua
 def relacionar_evidencias(
     id_evidencia: int,
     payload: RelacionCrear,
-    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -210,7 +200,7 @@ def relacionar_evidencias(
                 usuario,
                 nuevos=datos,
                 accion_bitacora="RELACIONAR_EVIDENCIA",
-                ip=request.client.host if request.client else None,
+                ip=usuario.ip,
             )
     db.refresh(relacion)
     return ok(relacion_a_dict(relacion, id_evidencia), "Relación registrada")
@@ -220,7 +210,6 @@ def relacionar_evidencias(
 def quitar_relacion(
     id_relacion: int,
     payload: Motivo,
-    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -267,7 +256,7 @@ def quitar_relacion(
                 nuevos={**datos, "activo": False},
                 motivo=motivo,
                 accion_bitacora="QUITAR_RELACION",
-                ip=request.client.host if request.client else None,
+                ip=usuario.ip,
             )
     return ok({"id_relacion": id_relacion, "activo": False}, "Relación dada de baja")
 
@@ -275,7 +264,6 @@ def quitar_relacion(
 @router.get("/casos/{id_caso}/grafo")
 def grafo_del_caso(
     id_caso: int,
-    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -331,7 +319,7 @@ def grafo_del_caso(
         registrar_bitacora(
             db, usuario, "CONSULTAR_GRAFO", "casos", id_caso, id_caso,
             {"total_nodos": len(datos["nodos"]), "total_aristas": len(datos["aristas"])},
-            ip=request.client.host if request.client else None,
+            ip=usuario.ip,
         )
     return ok(datos)
 
@@ -342,7 +330,6 @@ def grafo_del_caso(
 def etiquetar_evidencia(
     id_evidencia: int,
     payload: EtiquetaAsignar,
-    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -383,7 +370,7 @@ def etiquetar_evidencia(
             usuario,
             nuevos={"id_etiqueta": etiqueta.id_etiqueta, "etiqueta": nombre},
             accion_bitacora="ETIQUETAR_EVIDENCIA",
-            ip=request.client.host if request.client else None,
+            ip=usuario.ip,
         )
     return ok(
         {
@@ -399,7 +386,6 @@ def etiquetar_evidencia(
 def quitar_etiqueta(
     id_evidencia: int,
     id_etiqueta: int,
-    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -425,7 +411,7 @@ def quitar_etiqueta(
             usuario,
             anteriores={"id_etiqueta": id_etiqueta, "etiqueta": nombre},
             accion_bitacora="QUITAR_ETIQUETA_EVIDENCIA",
-            ip=request.client.host if request.client else None,
+            ip=usuario.ip,
         )
     return ok(
         {"id_evidencia": id_evidencia, "id_etiqueta": id_etiqueta}, "Etiqueta retirada"
