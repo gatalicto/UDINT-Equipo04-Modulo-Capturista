@@ -179,6 +179,43 @@ export default function PanelEvidencia({
   onCerrar,
   onAbrir,
 }) {
+  const [alturaNavbar, setAlturaNavbar] = useState(0)
+
+  useEffect(() => {
+    const navbar = document.querySelector('header.sticky')
+    const barraModulo = document.querySelector(
+      'header.bg-slate-900\\/90'
+    )
+
+    const actualizar = () => {
+      const limiteNavbar =
+        navbar?.getBoundingClientRect().bottom ?? 0
+
+      const limiteModulo =
+        barraModulo?.getBoundingClientRect().bottom ?? 0
+
+      setAlturaNavbar(
+        Math.max(0, limiteNavbar, limiteModulo)
+      )
+    }
+
+    actualizar()
+
+    const observer = new ResizeObserver(actualizar)
+
+    if (navbar) observer.observe(navbar)
+    if (barraModulo) observer.observe(barraModulo)
+
+    window.addEventListener('scroll', actualizar, { passive: true })
+    window.addEventListener('resize', actualizar)
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', actualizar)
+      window.removeEventListener('resize', actualizar)
+    }
+  }, [])
+
   const avisar = useAviso()
   const [ev, setEv] = useState(null)
   const [error, setError] = useState('')
@@ -316,7 +353,7 @@ export default function PanelEvidencia({
 
   if (!ev) {
     return (
-      <aside className="fixed inset-y-0 right-0 z-30 w-full max-w-xl border-l border-slate-800 bg-slate-900 shadow-2xl">
+      <aside style={{ top: alturaNavbar, marginTop: 0 }} className="fixed bottom-0 right-0 z-30 w-full max-w-xl border-l border-slate-800 bg-slate-900 shadow-2xl">
         {error ? <div className="p-6"><MensajeError>{error}</MensajeError></div> : <Cargando />}
       </aside>
     )
@@ -365,7 +402,7 @@ export default function PanelEvidencia({
   const candidatos = Array.from(mapaCandidatos.values())
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-xl flex-col border-l border-slate-800 bg-slate-900 shadow-2xl" aria-label="Detalle de evidencia">
+    <aside style={{ top: alturaNavbar, marginTop: 0 }} className="fixed bottom-0 right-0 z-30 flex w-full max-w-xl flex-col border-l border-slate-800 bg-slate-900 shadow-2xl" aria-label="Detalle de evidencia">
       <header className="border-b border-slate-800 px-5 pt-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

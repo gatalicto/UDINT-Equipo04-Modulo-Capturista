@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { CircleCheck, CircleX, LoaderCircle, X } from 'lucide-react'
 
@@ -103,8 +104,8 @@ export function Modal({ titulo, subtitulo, onCerrar, children, ancho = 'max-w-2x
     window.addEventListener('keydown', alPresionar)
     return () => window.removeEventListener('keydown', alPresionar)
   }, [onCerrar])
-  return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm sm:p-8" role="dialog" aria-modal="true">
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm sm:p-8" role="dialog" aria-modal="true">
       <div className={`w-full ${ancho} rounded-lg border border-slate-800 bg-slate-900 shadow-2xl`}>
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
           <div>
@@ -117,7 +118,8 @@ export function Modal({ titulo, subtitulo, onCerrar, children, ancho = 'max-w-2x
         </div>
         <div className="px-5 py-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
