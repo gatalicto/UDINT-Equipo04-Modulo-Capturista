@@ -93,3 +93,10 @@ No se modificaron archivos de compañeros, main, central, SQL ni OpenAPI. No se 
 ## T24 v0.8 — 07/12/2026
 
 Corte previo de0fbc9: Juan publicó bd_concurrencia, timeouts y referencia local por defecto; Arturo publicó modelos, esquemas y routers (pendiente auditoría). 115e5a5 sustituye el cuerpo de entorno_pg_t24 por adaptador HTTP sobre bd_concurrencia; conserva ocho variantes concurrentes y 28 funciones/36 casos previstos. Ya no depende de helpers privados de Juan ni crea otra BD por su cuenta. Nombres PID/hash y DROP previo del fixture común requieren servidor desechable. No se ejecutó suite. 4b8f0a2 sincroniza descripción H24-05 en OpenAPI v1.3.1, sin cambios de rutas/esquemas/seguridad/SQL; db793cd agrega cuatro funciones complementarias de contrato en backend/tests/capturista, lectura directa de docs oficial, montaje único y baja histórica. AT24-07 atendido documentalmente, AT24-08 parcial hasta ejecución. No se eliminaron copias antiguas ni se modificaron archivos de compañeros.
+
+
+## T24 v0.9 — infraestructura y regresión contractual (07/12/2026)
+
+Corte inicial 03794db861a42fc22a540d04449afeb86fee79de. J15: Juan publicó raiz_repo()/ruta_repo() en evidencias_catalogo.py (blob deb8cf189929891e1aae1438a0d505d65a64fb48). Busca UDINT_RAIZ_REPO, raíz host y /repo, exige migración en raíz (central); exclusivo conserva database/migrations, no es autónomo. Héctor confirmó envío de solicitud a E1 para UDINT_RAIZ_REPO=/repo y montaje de solo lectura; pendiente aprobación. Juan reporta 101 pruebas en su entorno Docker, no acreditan rama actual.
+
+bdec9dc: test_contrato_openapi.py utiliza ruta_repo y contrato único, selecciona método HTTP, verifica descarga real y hash del contenido, detecta operaciones adicionales bajo prefijo E4 y añade prueba de exposición CORS en /health. Cinco funciones contractuales previstas, 36 casos T24 sin cambio. No se ejecutaron pytest, Docker ni validación formal OpenAPI. Se mantiene bloqueo de Arturo A13–A20 detectado en décima auditoría (51ac93d); Héctor confirmó envío del mensaje de recuperación de base 7f88eb9. No adaptar SQL/T24 a modelos incompatibles. No modificar archivos de compañeros ni central.
