@@ -3,7 +3,7 @@
 import re
 from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, lazyload
@@ -60,7 +60,11 @@ def _rol_directo(usuario: UsuarioActual) -> None:
 
 
 def _bloquear_evidencias(db: Session, *ids: int) -> dict[int, Evidencia]:
-    """Orden estable para evitar bloqueos cruzados entre nuestras mutaciones."""
+    """Orden estable: autorización caso/asignación antes de evidencias por ID.
+
+    El bloqueo de autorización depende del servicio compartido; estas filas
+    se mantienen bloqueadas hasta commit/rollback de la misma sesión.
+    """
     filas = (
         db.query(Evidencia)
         .options(lazyload("*"))
@@ -143,6 +147,7 @@ def listar_tipos_relacion(usuario: UsuarioActual = Depends(obtener_usuario_actua
 def relacionar_evidencias(
     id_evidencia: int,
     payload: RelacionCrear,
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -205,6 +210,7 @@ def relacionar_evidencias(
                 usuario,
                 nuevos=datos,
                 accion_bitacora="RELACIONAR_EVIDENCIA",
+                ip=request.client.host if request.client else None,
             )
     db.refresh(relacion)
     return ok(relacion_a_dict(relacion, id_evidencia), "Relación registrada")
@@ -214,6 +220,7 @@ def relacionar_evidencias(
 def quitar_relacion(
     id_relacion: int,
     payload: Motivo,
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -260,6 +267,7 @@ def quitar_relacion(
                 nuevos={**datos, "activo": False},
                 motivo=motivo,
                 accion_bitacora="QUITAR_RELACION",
+                ip=request.client.host if request.client else None,
             )
     return ok({"id_relacion": id_relacion, "activo": False}, "Relación dada de baja")
 
@@ -267,6 +275,7 @@ def quitar_relacion(
 @router.get("/casos/{id_caso}/grafo")
 def grafo_del_caso(
     id_caso: int,
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -313,6 +322,7 @@ def grafo_del_caso(
         registrar_bitacora(
             db, usuario, "CONSULTAR_GRAFO", "casos", id_caso, id_caso,
             {"total_nodos": len(datos["nodos"]), "total_aristas": len(datos["aristas"])},
+            ip=request.client.host if request.client else None,
         )
     return ok(datos)
 
@@ -323,6 +333,7 @@ def grafo_del_caso(
 def etiquetar_evidencia(
     id_evidencia: int,
     payload: EtiquetaAsignar,
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -363,6 +374,7 @@ def etiquetar_evidencia(
             usuario,
             nuevos={"id_etiqueta": etiqueta.id_etiqueta, "etiqueta": nombre},
             accion_bitacora="ETIQUETAR_EVIDENCIA",
+            ip=request.client.host if request.client else None,
         )
     return ok(
         {
@@ -378,6 +390,7 @@ def etiquetar_evidencia(
 def quitar_etiqueta(
     id_evidencia: int,
     id_etiqueta: int,
+    request: Request,
     db: Session = Depends(get_db),
     usuario: UsuarioActual = Depends(obtener_usuario_actual),
 ):
@@ -403,6 +416,7 @@ def quitar_etiqueta(
             usuario,
             anteriores={"id_etiqueta": id_etiqueta, "etiqueta": nombre},
             accion_bitacora="QUITAR_ETIQUETA_EVIDENCIA",
+            ip=request.client.host if request.client else None,
         )
     return ok(
         {"id_evidencia": id_evidencia, "id_etiqueta": id_etiqueta}, "Etiqueta retirada"
