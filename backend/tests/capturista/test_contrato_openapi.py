@@ -5,28 +5,27 @@ que exporta FastAPI (que no trae los esquemas de respuesta), esta prueba falla.
 """
 
 import io
+import hashlib
 import json
 import re
-from pathlib import Path
 
 import pytest
 from jsonschema import FormatChecker
 from jsonschema import Draft202012Validator
 
+from app.services.evidencias_catalogo import ruta_repo
 from app.services.evidencias_semilla import png_demo
 from capturista.conftest import CAPTURISTA, ADMIN, datos_evidencia
 
 CONTRATO = json.loads(
-    (
-        Path(__file__).resolve().parents[3] / "docs" / "04_integracion" / "openapi_eq04.json"
-    ).read_text(encoding="utf-8")
+    ruta_repo("docs", "04_integracion", "openapi_eq04.json").read_text(encoding="utf-8")
 )
 B = "/api/v1/capturista"
 
 
 def _esquema(metodo: str, url: str, codigo: int):
     for ruta, operaciones in CONTRATO["paths"].items():
-        if re.fullmatch(re.sub(r"\{[^}]+\}", r"[^/]+", ruta), url.split("?")[0]):
+        if metodo in operaciones and re.fullmatch(re.sub(r"\{[^}]+\}", r"[^/]+", ruta), url.split("?")[0]):
             respuesta = operaciones[metodo]["responses"].get(str(codigo))
             assert respuesta, f"{metodo.upper()} {ruta}: código {codigo} no documentado"
             if "$ref" in respuesta:
@@ -85,6 +84,10 @@ def test_respuestas_coinciden_con_el_contrato(cliente, crear, monkeypatch):
         files={"archivo": ("c.png", io.BytesIO(png_demo()), "image/png")}, esperado=201,
     ).json()["data"]
     llamar("get", f"{B}/archivos/{archivo['id_archivo']}/verificacion")
+    descarga = cliente.get(f"{B}/archivos/{archivo['id_archivo']}/descarga", headers=CAPTURISTA)
+    assert descarga.status_code == 200, descarga.text
+    assert descarga.content == png_demo()
+    assert descarga.headers["X-Hash-SHA256"] == hashlib.sha256(descarga.content).hexdigest()
     rel = llamar(
         "post",
         f"{B}/evidencias/{persona}/relaciones",
@@ -130,6 +133,8 @@ def test_rutas_montadas_sin_duplicados():
                         for m in r.methods)
     for ruta, metodo in objetivo:
         assert montadas[(ruta, metodo)] == 1, (ruta, metodo, montadas[(ruta, metodo)])
+    extras = {par for par in montadas if par[0].startswith(B + "/")} - objetivo
+    assert not extras, f"Operaciones E4 no documentadas: {sorted(extras)}"
 
 
 def test_baja_historica_contrato(cliente, crear):
@@ -147,3 +152,17 @@ def test_baja_historica_contrato(cliente, crear):
     r = cliente.patch(url, json={"motivo": "Retirar vínculo histórico"}, headers=CAPTURISTA)
     assert r.status_code == 200, r.text
     _validar("patch", url, r)
+
+
+def test_cors_expone_hash(cliente):
+    # La respuesta real debe exponer el encabezado al navegador, no solo documentarlo.
+    from app.main import app
+    from fastapi.middleware.cors import CORSMiddleware
+    cors = next(m for m in app.user_middleware if m.cls is CORSMiddleware)
+    origenes = cors.kwargs.get("allow_origins", [])
+    origen = next((o for o in origenes if o != "*"), "http://localhost:5173")
+    r = cliente.get("/health", headers={"Origin": origen})
+    assert r.status_code == 200, r.text
+    assert r.headers.get("access-control-allow-origin") in (origen, "*")
+    expuestos = {h.strip().lower() for h in r.headers.get("access-control-expose-headers", "").split(",")}
+    assert "x-hash-sha256" in expuestos
