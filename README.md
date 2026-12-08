@@ -37,7 +37,6 @@ ADMINISTRADOR tiene alcance global; CAPTURISTA requiere asignación activa, con 
 | Compatibilidad E5 | [Configuración del adaptador](docs/04_integracion/COMPATIBILIDAD_E5_DEMO.md) |
 | Plan de pruebas | [Plan v0.5](docs/05_pruebas/plan_de_pruebas_v0.5.md) |
 | Resultados | [Reporte final de pruebas](docs/05_pruebas/04_Reporte_de_Pruebas.md) |
-| Demostración | [Guion definitivo T29](docs/06_manuales/Guion_demostracion_y_defensa_T29_v1.0.md) |
 | Gestión | [Documentos de gestión](docs/07_gestion/) |
 | Equipo y responsabilidades | [Índice del Equipo 4](docs/Equipo04/README.md) |
 
