@@ -72,6 +72,11 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
   const paginaReqRef = useRef(0)
 
   const rolGeneral = rolActual(perfilInstitucional)
+  const idCapturistaContexto =
+    perfilInstitucional?.id_usuario ??
+    perfilInstitucional?.id_capturista ??
+    perfilInstitucional?.usuario?.id_usuario ??
+    null
   const esAdmin = rolGeneral === 'ADMINISTRADOR'
   const esCapturistaAutorizado =
     rolGeneral === 'CAPTURISTA' && Boolean(caso?.roles_en_caso?.includes('CAPTURISTA'))
@@ -108,7 +113,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
       })
       .catch((e) => {
         if (e?.aborted || reqId !== casoReqRef.current) return
-        setError(e.message)
+        setError(e.detail?.mensaje || e.message)
       })
 
     return () => controller.abort()
@@ -182,7 +187,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
       })
       .catch((e) => {
         if (e?.aborted || reqId !== paginaReqRef.current) return
-        setError(e.message)
+        setError(e.detail?.mensaje || e.message)
       })
 
     return () => controller.abort()
@@ -441,6 +446,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
           tipos={tipos}
           idCaso={idCaso}
           caso={caso}
+          idCapturista={idCapturistaContexto}
           onRecargarTipos={recargarTipos}
           onCerrar={() => setNueva(false)}
           onGuardado={(ev) => {
@@ -455,6 +461,7 @@ export default function DetalleCaso({ idCaso, perfilInstitucional = null, onVolv
           idEvidencia={seleccion}
           idCaso={idCaso}
           caso={caso}
+          idCapturista={idCapturistaContexto}
           tipos={tipos}
           puedeEditar={puedeEditar}
           evidenciasCaso={pagina?.items ?? []}
